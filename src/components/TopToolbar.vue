@@ -1,0 +1,631 @@
+<script setup lang="ts">
+import { computed, shallowRef, onMounted, onUnmounted } from 'vue'
+import OcticonIcon from './OcticonIcon.vue'
+import { formatRelativeTime } from '../utils/format'
+import type { BranchInfo, GitHubPullRequest, RepoStatus, RepositoryEntry } from '../types/desktop'
+
+const props = defineProps<{
+  repositories: readonly RepositoryEntry[]
+  selectedRepository: RepositoryEntry | null
+  status: RepoStatus | null
+  branches: readonly BranchInfo[]
+  pullRequests: readonly GitHubPullRequest[]
+  syncingAction: string | null
+  sidebarWidth: number
+  openFoldout: 'repo' | 'branch' | null
+}>()
+
+const emit = defineEmits<{
+  'update:openFoldout': [val: 'repo' | 'branch' | null]
+  selectRepo: [repoId: string]
+  openClone: []
+  openCreateRepo: []
+  openAddLocal: []
+  removeRepo: [repoId: string]
+  checkoutBranch: [branchName: string]
+  openCreateBranch: []
+  openMerge: []
+  openSquashMerge: []
+  openRebase: []
+  syncAction: [action: 'fetch' | 'pull' | 'push' | 'publish']
+  openExternalUrl: [url: string]
+}>()
+
+const repoFilter = shallowRef('')
+const branchFilter = shallowRef('')
+const branchTab = shallowRef<'branches' | 'prs'>('branches')
+
+const filteredRepos = computed(() => {
+  const q = repoFilter.value.trim().toLowerCase()
+  if (!q) return props.repositories
+  return props.repositories.filter(r =>
+    (r.alias || r.name).toLowerCase().includes(q)
+  )
+})
+
+const filteredLocalBranches = computed(() => {
+  const q = branchFilter.value.trim().toLowerCase()
+  return props.branches.filter(b => !b.isRemote && (!q || b.name.toLowerCase().includes(q)))
+})
+
+const filteredRemoteBranches = computed(() => {
+  const q = branchFilter.value.trim().toLowerCase()
+  return props.branches.filter(b => b.isRemote && (!q || b.name.toLowerCase().includes(q)))
+})
+
+const filteredPullRequests = computed(() => {
+  const q = branchFilter.value.trim().toLowerCase()
+  if (!q) return props.pullRequests
+  return props.pullRequests.filter(
+    pr => pr.title.toLowerCase().includes(q) || String(pr.number).includes(q)
+  )
+})
+
+const syncButtonState = computed(() => {
+  if (!props.selectedRepository || !props.status) {
+    return { action: 'fetch' as const, title: 'Fetch origin', subtitle: 'Never fetched' }
+  }
+  if (props.syncingAction) {
+    return {
+      action: 'fetch' as const,
+      title: props.syncingAction,
+      subtitle: 'In progress…',
+    }
+  }
+  if (!props.status.remoteUrl) {
+    return {
+      action: 'publish' as const,
+      title: 'Publish repository',
+      subtitle: 'Publish this repository to GitHub',
+    }
+  }
+  if (!props.status.upstream) {
+    return {
+      action: 'push' as const,
+      title: 'Publish branch',
+      subtitle: 'Push branch to origin',
+    }
+  }
+  if (props.status.behind > 0) {
+    return {
+      action: 'pull' as const,
+      title: 'Pull origin',
+      subtitle: props.selectedRepository.lastFetchedAt
+        ? `Last fetched ${formatRelativeTime(props.selectedRepository.lastFetchedAt)}`
+        : 'Pull changes from origin',
+    }
+  }
+  if (props.status.ahead > 0) {
+    return {
+      action: 'push' as const,
+      title: 'Push origin',
+      subtitle: props.selectedRepository.lastFetchedAt
+        ? `Last fetched ${formatRelativeTime(props.selectedRepository.lastFetchedAt)}`
+        : 'Push commits to origin',
+    }
+  }
+  return {
+    action: 'fetch' as const,
+    title: 'Fetch origin',
+    subtitle: props.selectedRepository.lastFetchedAt
+      ? `Last fetched ${formatRelativeTime(props.selectedRepository.lastFetchedAt)}`
+      : 'Never fetched',
+  }
+})
+
+function toggleFoldout(which: 'repo' | 'branch') {
+  emit('update:openFoldout', props.openFoldout === which ? null : which)
+}
+
+function onDocClick(e: MouseEvent) {
+  const target = e.target as HTMLElement | null
+  if (!target?.closest('#desktop-app-toolbar')) {
+    emit('update:openFoldout', null)
+  }
+}
+
+onMounted(() => document.addEventListener('mousedown', onDocClick))
+onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
+</script>
+
+<template>
+  <header id="desktop-app-toolbar" class="toolbar">
+    <!-- Current Repository Dropdown -->
+    <div class="toolbar-slot repo-slot" :style="{ width: sidebarWidth + 'px' }">
+      <button
+        type="button"
+        class="toolbar-btn"
+        :class="{ open: openFoldout === 'repo' }"
+        @click="toggleFoldout('repo')"
+      >
+        <OcticonIcon :name="selectedRepository?.isGithub ? 'repo' : 'file-directory'" :size="16" />
+        <div class="btn-labels">
+          <div class="btn-title">Current repository</div>
+          <div class="btn-desc">
+            {{ selectedRepository ? selectedRepository.alias || selectedRepository.name : 'No repository' }}
+          </div>
+        </div>
+        <OcticonIcon name="chevron-down" :size="14" />
+      </button>
+
+      <div v-if="openFoldout === 'repo'" class="foldout repo-foldout">
+        <div class="foldout-header">
+          <div class="foldout-search">
+            <OcticonIcon name="search" :size="14" />
+            <input v-model="repoFilter" type="text" placeholder="Filter repositories" autofocus />
+          </div>
+          <div class="add-dropdown-row">
+            <button type="button" class="gh-btn" @click="emit('openClone'); emit('update:openFoldout', null)">
+              Clone…
+            </button>
+            <button type="button" class="gh-btn" @click="emit('openCreateRepo'); emit('update:openFoldout', null)">
+              New…
+            </button>
+            <button type="button" class="gh-btn" @click="emit('openAddLocal'); emit('update:openFoldout', null)">
+              Add…
+            </button>
+          </div>
+        </div>
+        <div class="foldout-list">
+          <div v-if="filteredRepos.length === 0" class="foldout-empty">No repositories</div>
+          <div
+            v-for="r in filteredRepos"
+            :key="r.id"
+            class="foldout-item-row"
+            :class="{ active: selectedRepository?.id === r.id }"
+          >
+            <button
+              type="button"
+              class="foldout-item-main"
+              @click="emit('selectRepo', r.id); emit('update:openFoldout', null)"
+            >
+              <OcticonIcon :name="r.isGithub ? 'repo' : 'file-directory'" :size="14" />
+              <span class="foldout-item-name">{{ r.alias || r.name }}</span>
+            </button>
+            <button
+              type="button"
+              class="foldout-remove-btn"
+              title="Remove repository"
+              @click.stop="emit('removeRepo', r.id)"
+            >
+              <OcticonIcon name="x" :size="12" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Current Branch Dropdown -->
+    <div v-if="selectedRepository" class="toolbar-slot branch-slot">
+      <button
+        type="button"
+        class="toolbar-btn"
+        :class="{ open: openFoldout === 'branch' }"
+        @click="toggleFoldout('branch')"
+      >
+        <OcticonIcon name="git-branch" :size="16" />
+        <div class="btn-labels">
+          <div class="btn-title">Current branch</div>
+          <div class="btn-desc">{{ status?.branch || 'main' }}</div>
+        </div>
+        <OcticonIcon name="chevron-down" :size="14" />
+      </button>
+
+      <div v-if="openFoldout === 'branch'" class="foldout branch-foldout">
+        <div class="foldout-tabs">
+          <button
+            type="button"
+            class="foldout-tab"
+            :class="{ active: branchTab === 'branches' }"
+            @click="branchTab = 'branches'"
+          >
+            Branches
+          </button>
+          <button
+            type="button"
+            class="foldout-tab"
+            :class="{ active: branchTab === 'prs' }"
+            @click="branchTab = 'prs'"
+          >
+            Pull Requests
+            <span v-if="pullRequests.length > 0" class="tab-count">{{ pullRequests.length }}</span>
+          </button>
+        </div>
+
+        <div class="foldout-header">
+          <div class="foldout-search-row">
+            <div class="foldout-search">
+              <OcticonIcon name="search" :size="14" />
+              <input v-model="branchFilter" type="text" placeholder="Filter" />
+            </div>
+            <button
+              v-if="branchTab === 'branches'"
+              type="button"
+              class="gh-btn gh-btn-primary"
+              @click="emit('openCreateBranch'); emit('update:openFoldout', null)"
+            >
+              New branch
+            </button>
+          </div>
+        </div>
+
+        <div v-if="branchTab === 'branches'" class="foldout-list">
+          <div v-if="filteredLocalBranches.length > 0" class="foldout-section-title">Default &amp; Recent Branches</div>
+          <button
+            v-for="b in filteredLocalBranches"
+            :key="b.name"
+            type="button"
+            class="foldout-item-main branch-item"
+            :class="{ active: b.isCurrent }"
+            @click="emit('checkoutBranch', b.name); emit('update:openFoldout', null)"
+          >
+            <OcticonIcon :name="b.isCurrent ? 'check' : 'git-branch'" :size="14" />
+            <span class="foldout-item-name">{{ b.name }}</span>
+          </button>
+
+          <div v-if="filteredRemoteBranches.length > 0" class="foldout-section-title">Other Branches (Remote)</div>
+          <button
+            v-for="b in filteredRemoteBranches"
+            :key="b.name"
+            type="button"
+            class="foldout-item-main branch-item"
+            @click="emit('checkoutBranch', b.name); emit('update:openFoldout', null)"
+          >
+            <OcticonIcon name="git-branch" :size="14" />
+            <span class="foldout-item-name">{{ b.name }}</span>
+          </button>
+
+          <div class="foldout-footer-actions">
+            <button type="button" class="gh-btn" @click="emit('openMerge'); emit('update:openFoldout', null)">
+              Merge into {{ status?.branch }}…
+            </button>
+            <button type="button" class="gh-btn" @click="emit('openSquashMerge'); emit('update:openFoldout', null)">
+              Squash &amp; merge…
+            </button>
+            <button type="button" class="gh-btn" @click="emit('openRebase'); emit('update:openFoldout', null)">
+              Rebase…
+            </button>
+          </div>
+        </div>
+
+        <div v-else class="foldout-list">
+          <div v-if="filteredPullRequests.length === 0" class="foldout-empty">
+            No open pull requests found.
+          </div>
+          <div v-for="pr in filteredPullRequests" :key="pr.number" class="pr-row">
+            <div class="pr-main">
+              <OcticonIcon name="git-pull-request" :size="14" />
+              <div class="pr-info">
+                <div class="pr-title">#{{ pr.number }} {{ pr.title }}</div>
+                <div class="pr-meta">{{ pr.headRef }} → {{ pr.baseRef }} · by {{ pr.userLogin }}</div>
+              </div>
+            </div>
+            <button type="button" class="gh-btn" @click="emit('openExternalUrl', pr.htmlUrl)">
+              View
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Fetch / Pull / Push / Publish Button -->
+    <div v-if="selectedRepository" class="toolbar-slot sync-slot">
+      <button
+        type="button"
+        class="toolbar-btn sync-btn"
+        :disabled="Boolean(syncingAction)"
+        @click="emit('syncAction', syncButtonState.action)"
+      >
+        <OcticonIcon
+          :name="syncButtonState.action === 'pull' ? 'arrow-down' : syncButtonState.action === 'push' ? 'arrow-up' : 'sync'"
+          :size="16"
+          :spin="Boolean(syncingAction)"
+        />
+        <div class="btn-labels">
+          <div class="btn-title">{{ syncButtonState.title }}</div>
+          <div class="btn-desc">{{ syncButtonState.subtitle }}</div>
+        </div>
+        <div v-if="status && (status.ahead > 0 || status.behind > 0)" class="ahead-behind">
+          <span v-if="status.behind > 0">{{ status.behind }}↓</span>
+          <span v-if="status.ahead > 0">{{ status.ahead }}↑</span>
+        </div>
+      </button>
+    </div>
+
+    <div class="toolbar-spacer" />
+  </header>
+</template>
+
+<style scoped>
+.toolbar {
+  height: var(--toolbar-height);
+  background-color: var(--toolbar-background-color);
+  border-bottom: 1px solid var(--toolbar-border-color);
+  color: var(--toolbar-text-color);
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 30;
+}
+
+.toolbar-slot {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  border-right: 1px solid #000000;
+}
+
+.branch-slot {
+  min-width: 220px;
+  max-width: 280px;
+}
+
+.sync-slot {
+  min-width: 220px;
+}
+
+.toolbar-spacer {
+  flex: 1;
+}
+
+.toolbar-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  background: transparent;
+  border: none;
+  color: var(--toolbar-text-color);
+  text-align: left;
+  cursor: pointer;
+}
+
+.toolbar-btn:hover:not(:disabled) {
+  background-color: var(--toolbar-button-hover-background-color);
+}
+
+.toolbar-btn.open {
+  background-color: var(--toolbar-button-active-background-color);
+  color: var(--toolbar-button-active-color);
+}
+
+.btn-labels {
+  flex: 1;
+  min-width: 0;
+}
+
+.btn-title {
+  font-size: 11px;
+  color: var(--toolbar-text-secondary-color);
+  line-height: 1.25;
+}
+
+.toolbar-btn.open .btn-title {
+  color: var(--text-secondary-color);
+}
+
+.btn-desc {
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ahead-behind {
+  display: flex;
+  gap: 5px;
+  background-color: var(--toolbar-badge-background-color);
+  color: #ffffff;
+  border-radius: 10px;
+  padding: 2px 7px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.foldout {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: 340px;
+  max-height: 460px;
+  background-color: var(--box-background-color);
+  color: var(--text-color);
+  border: 1px solid var(--box-border-color);
+  border-top: none;
+  border-radius: 0 0 6px 6px;
+  box-shadow: var(--base-box-shadow);
+  display: flex;
+  flex-direction: column;
+  z-index: 45;
+}
+
+.foldout-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--box-border-color);
+}
+
+.foldout-tab {
+  flex: 1;
+  padding: 8px;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.foldout-tab.active {
+  border-bottom-color: var(--tab-bar-active-color);
+}
+
+.tab-count {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background-color: var(--tab-bar-count-background-color);
+}
+
+.foldout-header {
+  padding: 10px;
+  border-bottom: 1px solid var(--box-border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.foldout-search-row {
+  display: flex;
+  gap: 8px;
+}
+
+.foldout-search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--box-border-contrast-color);
+  border-radius: 6px;
+  padding: 0 8px;
+  background-color: var(--box-background-color);
+}
+
+.foldout-search input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  padding: 5px 0;
+}
+
+.add-dropdown-row {
+  display: flex;
+  gap: 6px;
+}
+
+.add-dropdown-row .gh-btn {
+  flex: 1;
+}
+
+.foldout-list {
+  overflow-y: auto;
+  max-height: 320px;
+}
+
+.foldout-section-title {
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary-color);
+  background-color: var(--box-alt-background-color);
+  border-bottom: 1px solid var(--box-border-color);
+}
+
+.foldout-item-row {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--box-border-color);
+}
+
+.foldout-item-row.active {
+  background-color: var(--box-selected-background-color);
+  font-weight: 600;
+}
+
+.foldout-item-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.branch-item {
+  width: 100%;
+  border-bottom: 1px solid var(--box-border-color);
+}
+
+.branch-item.active {
+  background-color: var(--box-selected-background-color);
+  font-weight: 600;
+}
+
+.foldout-item-main:hover {
+  background-color: var(--box-hover-background-color);
+}
+
+.foldout-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.foldout-remove-btn {
+  padding: 6px 8px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: var(--text-secondary-color);
+}
+
+.foldout-remove-btn:hover {
+  color: var(--error-color);
+}
+
+.foldout-empty {
+  padding: 18px;
+  text-align: center;
+  color: var(--text-secondary-color);
+}
+
+.foldout-footer-actions {
+  padding: 8px 10px;
+  border-top: 1px solid var(--box-border-color);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pr-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--box-border-color);
+}
+
+.pr-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pr-info {
+  min-width: 0;
+}
+
+.pr-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pr-meta {
+  font-size: 11px;
+  color: var(--text-secondary-color);
+}
+</style>

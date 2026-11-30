@@ -1,0 +1,148 @@
+{
+  "version": 1,
+  "values": [
+    {
+      "name": "installer entry point",
+      "group": "native-setup",
+      "value": "0x40ab5c",
+      "source": "GitHubDesktopSetup-x64.exe function 0x40ab5c -> 0x40a9e0 -> 0x407326"
+    },
+    {
+      "name": "embedded resource id",
+      "group": "native-setup",
+      "value": 131,
+      "source": "GitHubDesktopSetup-x64.exe function 0x406702 (FindResourceW 0x83 DATA)"
+    },
+    {
+      "name": "minimum payload size",
+      "group": "native-setup",
+      "value": 256,
+      "unit": "bytes",
+      "source": "GitHubDesktopSetup-x64.exe function 0x406702 (0xff < SizeofResource)"
+    },
+    {
+      "name": "installer path buffer limit",
+      "group": "native-setup",
+      "value": 260,
+      "unit": "chars",
+      "source": "GitHubDesktopSetup-x64.exe function 0x406702 (0x104 WCHAR)"
+    },
+    {
+      "name": "task dialog config size",
+      "group": "native-setup",
+      "value": 100,
+      "unit": "bytes",
+      "source": "GitHubDesktopSetup-x64.exe function 0x406221"
+    },
+    {
+      "name": "min window width",
+      "group": "window",
+      "value": 960,
+      "unit": "px",
+      "source": "app/src/main-process/app-window.ts:41"
+    },
+    {
+      "name": "min window height",
+      "group": "window",
+      "value": 660,
+      "unit": "px",
+      "source": "app/src/main-process/app-window.ts:42"
+    },
+    {
+      "name": "toolbar height",
+      "group": "layout",
+      "value": 50,
+      "unit": "px",
+      "source": "app/styles/_variables.scss:262"
+    },
+    {
+      "name": "tab bar height",
+      "group": "layout",
+      "value": 29,
+      "unit": "px",
+      "source": "app/styles/_variables.scss:316"
+    },
+    {
+      "name": "default sidebar width",
+      "group": "layout",
+      "value": 250,
+      "unit": "px",
+      "source": "app/src/lib/stores/app-store.ts:501"
+    },
+    {
+      "name": "min sidebar width",
+      "group": "layout",
+      "value": 220,
+      "unit": "px",
+      "source": "app/src/lib/stores/app-store.ts:2968"
+    },
+    {
+      "name": "diff line number column width",
+      "group": "layout",
+      "value": 50,
+      "unit": "px",
+      "source": "app/styles/_variables.scss:403"
+    },
+    {
+      "name": "base font size",
+      "group": "typography",
+      "value": 12,
+      "unit": "px",
+      "source": "app/styles/_variables.scss:89"
+    },
+    {
+      "name": "welcome title font size",
+      "group": "typography",
+      "value": 42,
+      "unit": "px",
+      "source": "app/styles/_variables.scss:94"
+    },
+    {
+      "name": "ideal commit summary length",
+      "group": "git",
+      "value": 50,
+      "unit": "chars",
+      "source": "app/src/ui/changes/commit-message.tsx:2165"
+    },
+    {
+      "name": "default diff tab size",
+      "group": "diff",
+      "value": 4,
+      "unit": "spaces",
+      "source": "app/src/lib/stores/app-store.ts:567"
+    },
+    {
+      "name": "oauth token timeout",
+      "group": "auth",
+      "value": 30000,
+      "unit": "ms",
+      "source": "app/src/lib/oauth-token.ts:6"
+    },
+    {
+      "name": "dotcom api endpoint",
+      "group": "auth",
+      "value": "https://api.github.com",
+      "source": "app/src/lib/api.ts:2411"
+    },
+    {
+      "name": "oauth scopes",
+      "group": "auth",
+      "value": "repo user workflow",
+      "source": "app/src/lib/api.ts:144"
+    },
+    {
+      "name": "welcome exit animation",
+      "group": "animation",
+      "value": 250,
+      "unit": "ms",
+      "source": "app/src/ui/welcome/welcome.tsx:222"
+    },
+    {
+      "name": "undo commit animation",
+      "group": "animation",
+      "value": 500,
+      "unit": "ms",
+      "source": "app/styles/_variables.scss:466"
+    }
+  ]
+}

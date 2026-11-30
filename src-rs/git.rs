@@ -1,0 +1,1287 @@
+use crate::models::{
+    BranchInfo, ChangedFile, CommitFileChange, CommitInfo, DiffHunk, DiffLine, FileDiff,
+    GlobalGitConfig, RepoSettingsInfo, RepoStatus, RepositoryEntry, StashInfo,
+};
+use std::path::Path;
+use std::process::Command;
+
+/// Sanitize relative repository paths against traversal (matching Setup.exe 0x405758).
+fn sanitize_rel_path(rel: &str) -> Result<String, String> {
+    if rel.contains("/../") || rel.contains("\\..\\") || rel.starts_with("../") || rel.starts_with("..\\") {
+        return Err("Invalid path traversal component.".to_string());
+    }
+    Ok(rel.trim_start_matches(['/', '\\']).to_string())
+}
+
+fn run_git(repo_path: Option<&str>, args: &[&str]) -> Result<String, String> {
+    let mut cmd = Command::new("git");
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    if let Some(dir) = repo_path {
+        cmd.current_dir(dir);
+    }
+    cmd.args(args);
+    let out = cmd
+        .output()
+        .map_err(|e| format!("Failed to invoke git: {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).to_string())
+    } else {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        Err(if !stderr.is_empty() { stderr } else { stdout })
+    }
+}
+
+fn run_git_with_auth(
+    repo_path: Option<&str>,
+    args: &[&str],
+    token: Option<&str>,
+    username: Option<&str>,
+    password: Option<&str>,
+) -> Result<String, String> {
+    let mut cmd = Command::new("git");
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    if let Some(dir) = repo_path {
+        cmd.current_dir(dir);
+    }
+    if let (Some(u), Some(p)) = (username, password) {
+        let askpass = write_temp_askpass(u, p)?;
+        cmd.env("GIT_ASKPASS", &askpass);
+        cmd.args(args);
+        let out = cmd
+            .output()
+            .map_err(|e| format!("Failed to invoke git: {e}"));
+        let _ = std::fs::remove_file(&askpass);
+        let out = out?;
+        if out.status.success() {
+            return Ok(String::from_utf8_lossy(&out.stdout).to_string());
+        }
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(stderr);
+    }
+
+    if let Some(tok) = token {
+        if !tok.is_empty() {
+            let askpass = write_temp_askpass("x-access-token", tok)?;
+            cmd.env("GIT_ASKPASS", &askpass);
+            cmd.args(args);
+            let out = cmd
+                .output()
+                .map_err(|e| format!("Failed to invoke git: {e}"));
+            let _ = std::fs::remove_file(&askpass);
+            let out = out?;
+            if out.status.success() {
+                return Ok(String::from_utf8_lossy(&out.stdout).to_string());
+            }
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(stderr);
+        }
+    }
+
+    cmd.args(args);
+    let out = cmd
+        .output()
+        .map_err(|e| format!("Failed to invoke git: {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).to_string())
+    } else {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        Err(if !stderr.is_empty() { stderr } else { stdout })
+    }
+}
+
+fn write_temp_askpass(username: &str, password: &str) -> Result<std::path::PathBuf, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir();
+    let file = dir.join(format!("gh-desktop-askpass-{}.sh", uuid::Uuid::new_v4()));
+    let escaped_user = username.replace('\'', "'\\''");
+    let escaped_pass = password.replace('\'', "'\\''");
+    let script = format!(
+        "#!/bin/sh\ncase \"$1\" in\n  *Username*|*username*) printf '%s\\n' '{escaped_user}' ;;\n  *) printf '%s\\n' '{escaped_pass}' ;;\nesac\n"
+    );
+    std::fs::write(&file, script).map_err(|e| format!("Failed to create askpass helper: {e}"))?;
+    let mut perms = std::fs::metadata(&file)
+        .map_err(|e| e.to_string())?
+        .permissions();
+    perms.set_mode(0o700);
+    std::fs::set_permissions(&file, perms).map_err(|e| e.to_string())?;
+    Ok(file)
+}
+
+#[tauri::command]
+pub fn get_global_git_config() -> GlobalGitConfig {
+    let user_name = run_git(None, &["config", "--global", "user.name"])
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let user_email = run_git(None, &["config", "--global", "user.email"])
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let default_branch = run_git(None, &["config", "--global", "init.defaultBranch"])
+        .unwrap_or_else(|_| "main".to_string())
+        .trim()
+        .to_string();
+    let default_branch = if default_branch.is_empty() {
+        "main".to_string()
+    } else {
+        default_branch
+    };
+    let git_version = run_git(None, &["--version"])
+        .ok()
+        .map(|v| v.trim().to_string());
+
+    GlobalGitConfig {
+        user_name,
+        user_email,
+        default_branch,
+        git_version,
+    }
+}
+
+#[tauri::command]
+pub fn set_global_git_config(
+    user_name: String,
+    user_email: String,
+    default_branch: Option<String>,
+) -> Result<(), String> {
+    if !user_name.trim().is_empty() {
+        run_git(None, &["config", "--global", "user.name", user_name.trim()])?;
+    }
+    if !user_email.trim().is_empty() {
+        run_git(None, &["config", "--global", "user.email", user_email.trim()])?;
+    }
+    if let Some(branch) = default_branch {
+        if !branch.trim().is_empty() {
+            run_git(
+                None,
+                &["config", "--global", "init.defaultBranch", branch.trim()],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+pub fn parse_github_owner(remote_url: &str) -> (Option<String>, bool) {
+    let trimmed = remote_url.trim();
+    if trimmed.contains("github.com") {
+        // https://github.com/owner/repo.git or git@github.com:owner/repo.git
+        if let Some(idx) = trimmed.find("github.com") {
+            let rest = &trimmed[idx + "github.com".len()..];
+            let rest = rest.trim_start_matches([':', '/']);
+            let parts: Vec<&str> = rest.split('/').collect();
+            if parts.len() >= 2 {
+                return (Some(parts[0].to_string()), true);
+            }
+        }
+        return (None, true);
+    }
+    (None, false)
+}
+
+#[tauri::command]
+pub fn add_local_repository(path: String) -> Result<RepositoryEntry, String> {
+    let p = Path::new(&path);
+    if !p.exists() || !p.is_dir() {
+        return Err("Selected folder does not exist.".to_string());
+    }
+    let toplevel = run_git(Some(&path), &["rev-parse", "--show-toplevel"])
+        .map_err(|_| "This directory does not appear to be a Git repository.".to_string())?;
+    let root = toplevel.trim().to_string();
+    let name = Path::new(&root)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "repository".to_string());
+    let remote_url = run_git(Some(&root), &["remote", "get-url", "origin"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let (owner, is_github) = remote_url
+        .as_deref()
+        .map(parse_github_owner)
+        .unwrap_or((None, false));
+
+    Ok(RepositoryEntry {
+        id: uuid::Uuid::new_v4().to_string(),
+        name,
+        path: root,
+        alias: None,
+        remote_url,
+        owner,
+        is_github,
+        is_tutorial: false,
+        last_fetched_at: None,
+    })
+}
+
+#[tauri::command]
+pub fn create_repository(
+    parent_path: String,
+    name: String,
+    description: String,
+    init_readme: bool,
+    gitignore_template: String,
+    license_name: String,
+    default_branch: String,
+) -> Result<RepositoryEntry, String> {
+    let clean_name = name.trim();
+    if clean_name.is_empty() {
+        return Err("Repository name cannot be empty.".to_string());
+    }
+    let repo_dir = Path::new(&parent_path).join(clean_name);
+    if repo_dir.exists() {
+        let entries = std::fs::read_dir(&repo_dir)
+            .map_err(|e| e.to_string())?
+            .count();
+        if entries > 0 {
+            return Err(format!("Folder '{}' already exists and is not empty.", repo_dir.display()));
+        }
+    } else {
+        std::fs::create_dir_all(&repo_dir).map_err(|e| format!("Failed to create folder: {e}"))?;
+    }
+
+    let root = repo_dir.to_string_lossy().to_string();
+    let branch = if default_branch.trim().is_empty() {
+        "main"
+    } else {
+        default_branch.trim()
+    };
+
+    if run_git(Some(&root), &["init", "-b", branch]).is_err() {
+        run_git(Some(&root), &["init"])?;
+        let _ = run_git(Some(&root), &["checkout", "-b", branch]);
+    }
+
+    let mut has_files = false;
+    if init_readme {
+        let readme = if description.trim().is_empty() {
+            format!("# {clean_name}\n")
+        } else {
+            format!("# {clean_name}\n\n{}\n", description.trim())
+        };
+        std::fs::write(repo_dir.join("README.md"), readme).map_err(|e| e.to_string())?;
+        has_files = true;
+    }
+
+    if !gitignore_template.trim().is_empty() && gitignore_template != "None" {
+        let content = default_gitignore_for(&gitignore_template);
+        std::fs::write(repo_dir.join(".gitignore"), content).map_err(|e| e.to_string())?;
+        has_files = true;
+    }
+
+    if !license_name.trim().is_empty() && license_name != "None" {
+        let license = default_license_text(&license_name);
+        std::fs::write(repo_dir.join("LICENSE"), license).map_err(|e| e.to_string())?;
+        has_files = true;
+    }
+
+    if has_files {
+        run_git(Some(&root), &["add", "."])?;
+        let _ = run_git(Some(&root), &["commit", "-m", "Initial commit"]);
+    }
+
+    Ok(RepositoryEntry {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: clean_name.to_string(),
+        path: root,
+        alias: None,
+        remote_url: None,
+        owner: None,
+        is_github: false,
+        is_tutorial: false,
+        last_fetched_at: None,
+    })
+}
+
+#[tauri::command]
+pub fn create_tutorial_repository() -> Result<RepositoryEntry, String> {
+    let home = dirs::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/tmp"));
+    let base = home.join("GitHubDesktop-Tutorial");
+    if base.exists() {
+        let _ = std::fs::remove_dir_all(&base);
+    }
+    std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
+    let root = base.to_string_lossy().to_string();
+    if run_git(Some(&root), &["init", "-b", "main"]).is_err() {
+        run_git(Some(&root), &["init"])?;
+    }
+    std::fs::write(
+        base.join("README.md"),
+        "# Welcome to GitHub Desktop Tutorial\n\nEdit this file or switch branches to practice committing and reviewing diffs.\n",
+    )
+    .map_err(|e| e.to_string())?;
+    run_git(Some(&root), &["add", "README.md"])?;
+    run_git(Some(&root), &["commit", "-m", "Initial tutorial commit"])?;
+    std::fs::write(
+        base.join("README.md"),
+        "# Welcome to GitHub Desktop Tutorial\n\nEdit this file or switch branches to practice committing and reviewing diffs.\n\n- Try staging and committing this change!\n",
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(RepositoryEntry {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: "GitHubDesktop-Tutorial".to_string(),
+        path: root,
+        alias: None,
+        remote_url: None,
+        owner: None,
+        is_github: false,
+        is_tutorial: true,
+        last_fetched_at: None,
+    })
+}
+
+#[tauri::command]
+pub fn clone_repository(
+    url: String,
+    dest_path: String,
+    token: Option<String>,
+    username: Option<String>,
+    password: Option<String>,
+) -> Result<RepositoryEntry, String> {
+    let trimmed_url = url.trim();
+    if trimmed_url.is_empty() {
+        return Err("Repository URL cannot be empty.".to_string());
+    }
+    if let Some(parent) = Path::new(&dest_path).parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    run_git_with_auth(
+        None,
+        &["clone", trimmed_url, &dest_path],
+        token.as_deref(),
+        username.as_deref(),
+        password.as_deref(),
+    )?;
+
+    let mut entry = add_local_repository(dest_path)?;
+    entry.remote_url = Some(trimmed_url.to_string());
+    let (owner, is_github) = parse_github_owner(trimmed_url);
+    entry.owner = owner;
+    entry.is_github = is_github;
+    Ok(entry)
+}
+
+#[tauri::command]
+pub fn get_repo_status(path: String) -> Result<RepoStatus, String> {
+    let out = run_git(
+        Some(&path),
+        &["status", "--porcelain=v2", "--branch", "--untracked-files=all"],
+    )?;
+
+    let mut branch = String::from("main");
+    let mut detached = false;
+    let mut upstream: Option<String> = None;
+    let mut ahead = 0i32;
+    let mut behind = 0i32;
+    let mut changes: Vec<ChangedFile> = Vec::new();
+    let mut has_commits = true;
+
+    for line in out.lines() {
+        if let Some(rest) = line.strip_prefix("# branch.head ") {
+            if rest == "(detached)" {
+                detached = true;
+                branch = run_git(Some(&path), &["rev-parse", "--short", "HEAD"])
+                    .unwrap_or_else(|_| "HEAD".to_string())
+                    .trim()
+                    .to_string();
+            } else {
+                branch = rest.to_string();
+            }
+        } else if line == "# branch.oid (initial)" {
+            has_commits = false;
+        } else if let Some(rest) = line.strip_prefix("# branch.upstream ") {
+            upstream = Some(rest.to_string());
+        } else if let Some(rest) = line.strip_prefix("# branch.ab ") {
+            for part in rest.split_whitespace() {
+                if let Some(a) = part.strip_prefix('+') {
+                    ahead = a.parse().unwrap_or(0);
+                } else if let Some(b) = part.strip_prefix('-') {
+                    behind = b.parse().unwrap_or(0);
+                }
+            }
+        } else if let Some(rest) = line.strip_prefix("? ") {
+            changes.push(ChangedFile {
+                path: rest.to_string(),
+                old_path: None,
+                status: "added".to_string(),
+                staged: false,
+                unstaged: true,
+            });
+        } else if line.starts_with("1 ") || line.starts_with("2 ") {
+            let parts: Vec<&str> = line.splitn(if line.starts_with("2 ") { 10 } else { 9 }, ' ').collect();
+            if parts.len() >= 9 {
+                let xy = parts[1];
+                let x = xy.chars().next().unwrap_or('.');
+                let y = xy.chars().nth(1).unwrap_or('.');
+                let staged = x != '.';
+                let unstaged = y != '.';
+                let (file_path, old_path) = if line.starts_with("2 ") && parts.len() == 10 {
+                    let mut paths = parts[9].splitn(2, '\t');
+                    let new_p = paths.next().unwrap_or("").to_string();
+                    let old_p = paths.next().map(|s| s.to_string());
+                    (new_p, old_p)
+                } else {
+                    (parts[8].to_string(), None)
+                };
+                let status = if x == 'R' || y == 'R' {
+                    "renamed"
+                } else if x == 'A' || y == 'A' {
+                    "added"
+                } else if x == 'D' || y == 'D' {
+                    "deleted"
+                } else if x == 'C' || y == 'C' {
+                    "copied"
+                } else {
+                    "modified"
+                };
+                changes.push(ChangedFile {
+                    path: file_path,
+                    old_path,
+                    status: status.to_string(),
+                    staged,
+                    unstaged,
+                });
+            }
+        } else if line.starts_with("u ") {
+            let parts: Vec<&str> = line.splitn(11, ' ').collect();
+            if parts.len() == 11 {
+                changes.push(ChangedFile {
+                    path: parts[10].to_string(),
+                    old_path: None,
+                    status: "conflicted".to_string(),
+                    staged: false,
+                    unstaged: true,
+                });
+            }
+        }
+    }
+
+    let git_dir = run_git(Some(&path), &["rev-parse", "--git-dir"])
+        .unwrap_or_else(|_| ".git".to_string())
+        .trim()
+        .to_string();
+    let git_path = Path::new(&path).join(git_dir);
+    let operation_in_progress = if git_path.join("rebase-merge").exists()
+        || git_path.join("rebase-apply").exists()
+    {
+        Some("rebase".to_string())
+    } else if git_path.join("MERGE_HEAD").exists() {
+        Some("merge".to_string())
+    } else if git_path.join("CHERRY_PICK_HEAD").exists() {
+        Some("cherry-pick".to_string())
+    } else if git_path.join("REVERT_HEAD").exists() {
+        Some("revert".to_string())
+    } else {
+        None
+    };
+
+    let remote_url = run_git(Some(&path), &["remote", "get-url", "origin"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    Ok(RepoStatus {
+        branch,
+        detached,
+        upstream,
+        ahead,
+        behind,
+        changes,
+        operation_in_progress,
+        has_commits,
+        remote_url,
+    })
+}
+
+#[tauri::command]
+pub fn get_file_diff(
+    path: String,
+    file_path: String,
+    status: String,
+    staged: bool,
+    ignore_whitespace: bool,
+) -> Result<FileDiff, String> {
+    let file_path = sanitize_rel_path(&file_path)?;
+    let full_file = Path::new(&path).join(&file_path);
+    if status == "added" && !staged {
+        if let Ok(bytes) = std::fs::read(&full_file) {
+            if bytes.len() > 1_000_000 {
+                return Ok(FileDiff {
+                    path: file_path,
+                    is_binary: false,
+                    is_too_large: true,
+                    additions: 0,
+                    deletions: 0,
+                    hunks: Vec::new(),
+                    raw_patch: String::new(),
+                });
+            }
+            if bytes.contains(&0) {
+                return Ok(FileDiff {
+                    path: file_path,
+                    is_binary: true,
+                    is_too_large: false,
+                    additions: 0,
+                    deletions: 0,
+                    hunks: Vec::new(),
+                    raw_patch: String::new(),
+                });
+            }
+            let text = String::from_utf8_lossy(&bytes);
+            let lines_vec: Vec<&str> = text.lines().collect();
+            let count = lines_vec.len() as u32;
+            let diff_lines: Vec<DiffLine> = lines_vec
+                .into_iter()
+                .enumerate()
+                .map(|(i, l)| DiffLine {
+                    kind: "add".to_string(),
+                    old_line: None,
+                    new_line: Some((i + 1) as u32),
+                    content: l.to_string(),
+                })
+                .collect();
+            let header = format!("@@ -0,0 +1,{count} @@");
+            let mut raw = format!("--- /dev/null\n+++ b/{file_path}\n{header}\n");
+            for dl in &diff_lines {
+                raw.push('+');
+                raw.push_str(&dl.content);
+                raw.push('\n');
+            }
+            return Ok(FileDiff {
+                path: file_path,
+                is_binary: false,
+                is_too_large: false,
+                additions: count,
+                deletions: 0,
+                hunks: if count > 0 {
+                    vec![DiffHunk {
+                        header,
+                        old_start: 0,
+                        old_lines: 0,
+                        new_start: 1,
+                        new_lines: count,
+                        lines: diff_lines,
+                    }]
+                } else {
+                    Vec::new()
+                },
+                raw_patch: raw,
+            });
+        }
+    }
+
+    let mut args = vec!["diff", "--no-color", "-U3"];
+    if ignore_whitespace {
+        args.push("-w");
+    }
+    if staged {
+        args.push("--cached");
+    }
+    args.push("--");
+    args.push(&file_path);
+
+    let mut raw = run_git(Some(&path), &args).unwrap_or_default();
+    if raw.trim().is_empty() && !staged {
+        let mut head_args = vec!["diff", "--no-color", "-U3", "HEAD"];
+        if ignore_whitespace {
+            head_args.push("-w");
+        }
+        head_args.push("--");
+        head_args.push(&file_path);
+        raw = run_git(Some(&path), &head_args).unwrap_or_default();
+    }
+
+    Ok(parse_unified_diff(&file_path, &raw))
+}
+
+pub fn parse_unified_diff(file_path: &str, raw: &str) -> FileDiff {
+    if raw.contains("Binary files ") || raw.contains("GIT binary patch") {
+        return FileDiff {
+            path: file_path.to_string(),
+            is_binary: true,
+            is_too_large: false,
+            additions: 0,
+            deletions: 0,
+            hunks: Vec::new(),
+            raw_patch: raw.to_string(),
+        };
+    }
+
+    let mut hunks: Vec<DiffHunk> = Vec::new();
+    let mut current_hunk: Option<DiffHunk> = None;
+    let mut old_ln = 0u32;
+    let mut new_ln = 0u32;
+    let mut additions = 0u32;
+    let mut deletions = 0u32;
+
+    for line in raw.lines() {
+        if line.starts_with("@@") {
+            if let Some(h) = current_hunk.take() {
+                hunks.push(h);
+            }
+            let (os, ol, ns, nl) = parse_hunk_header(line);
+            old_ln = os;
+            new_ln = ns;
+            current_hunk = Some(DiffHunk {
+                header: line.to_string(),
+                old_start: os,
+                old_lines: ol,
+                new_start: ns,
+                new_lines: nl,
+                lines: Vec::new(),
+            });
+        } else if let Some(ref mut h) = current_hunk {
+            if let Some(rest) = line.strip_prefix('+') {
+                additions += 1;
+                h.lines.push(DiffLine {
+                    kind: "add".to_string(),
+                    old_line: None,
+                    new_line: Some(new_ln),
+                    content: rest.to_string(),
+                });
+                new_ln += 1;
+            } else if let Some(rest) = line.strip_prefix('-') {
+                deletions += 1;
+                h.lines.push(DiffLine {
+                    kind: "delete".to_string(),
+                    old_line: Some(old_ln),
+                    new_line: None,
+                    content: rest.to_string(),
+                });
+                old_ln += 1;
+            } else if let Some(rest) = line.strip_prefix(' ') {
+                h.lines.push(DiffLine {
+                    kind: "context".to_string(),
+                    old_line: Some(old_ln),
+                    new_line: Some(new_ln),
+                    content: rest.to_string(),
+                });
+                old_ln += 1;
+                new_ln += 1;
+            }
+        }
+    }
+
+    if let Some(h) = current_hunk.take() {
+        hunks.push(h);
+    }
+
+    FileDiff {
+        path: file_path.to_string(),
+        is_binary: false,
+        is_too_large: false,
+        additions,
+        deletions,
+        hunks,
+        raw_patch: raw.to_string(),
+    }
+}
+
+fn parse_hunk_header(line: &str) -> (u32, u32, u32, u32) {
+    let parts: Vec<&str> = line.split_whitespace().collect();
+    let parse_range = |s: &str| -> (u32, u32) {
+        let s = s.trim_start_matches(['-', '+']);
+        let mut sp = s.split(',');
+        let start = sp.next().and_then(|v| v.parse().ok()).unwrap_or(1);
+        let len = sp.next().and_then(|v| v.parse().ok()).unwrap_or(1);
+        (start, len)
+    };
+    let (os, ol) = parts.get(1).map(|s| parse_range(s)).unwrap_or((1, 0));
+    let (ns, nl) = parts.get(2).map(|s| parse_range(s)).unwrap_or((1, 0));
+    (os, ol, ns, nl)
+}
+
+#[tauri::command]
+pub fn stage_files(path: String, files: Vec<String>) -> Result<(), String> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    let mut args = vec!["add", "--"];
+    let refs: Vec<&str> = files.iter().map(|s| s.as_str()).collect();
+    args.extend(refs);
+    run_git(Some(&path), &args)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn unstage_files(path: String, files: Vec<String>) -> Result<(), String> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    let mut args = vec!["reset", "HEAD", "--"];
+    let refs: Vec<&str> = files.iter().map(|s| s.as_str()).collect();
+    args.extend(refs);
+    if run_git(Some(&path), &args).is_err() {
+        let mut rm_args = vec!["rm", "--cached", "--"];
+        let refs2: Vec<&str> = files.iter().map(|s| s.as_str()).collect();
+        rm_args.extend(refs2);
+        run_git(Some(&path), &rm_args)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn discard_changes(path: String, files: Vec<ChangedFile>) -> Result<(), String> {
+    for f in files {
+        let safe_path = sanitize_rel_path(&f.path)?;
+        if f.status == "added" && !f.staged {
+            let full = Path::new(&path).join(&safe_path);
+            if full.exists() {
+                std::fs::remove_file(full).map_err(|e| e.to_string())?;
+            }
+        } else {
+            let _ = run_git(Some(&path), &["reset", "HEAD", "--", &safe_path]);
+            if run_git(Some(&path), &["checkout", "--", &safe_path]).is_err() {
+                let full = Path::new(&path).join(&safe_path);
+                if full.exists() {
+                    let _ = std::fs::remove_file(full);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn discard_all_changes(path: String) -> Result<(), String> {
+    let _ = run_git(Some(&path), &["reset", "--hard", "HEAD"]);
+    run_git(Some(&path), &["clean", "-fd"])?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn commit_changes(
+    path: String,
+    selected_files: Vec<String>,
+    summary: String,
+    description: String,
+    co_authors: Vec<String>,
+    amend: bool,
+    allow_empty: bool,
+    no_verify: bool,
+    signoff: bool,
+) -> Result<(), String> {
+    let clean_summary = summary.trim();
+    if clean_summary.is_empty() {
+        return Err("Commit summary is required.".to_string());
+    }
+
+    if !selected_files.is_empty() {
+        // Unstage everything first when committing specific checked files, then stage only checked files
+        let _ = run_git(Some(&path), &["reset", "HEAD"]);
+        stage_files(path.clone(), selected_files)?;
+    }
+
+    let mut message = clean_summary.to_string();
+    let clean_desc = description.trim();
+    if !clean_desc.is_empty() {
+        message.push_str("\n\n");
+        message.push_str(clean_desc);
+    }
+    if !co_authors.is_empty() {
+        message.push('\n');
+        for ca in co_authors {
+            if !ca.trim().is_empty() {
+                message.push_str(&format!("\nCo-authored-by: {}", ca.trim()));
+            }
+        }
+    }
+
+    let mut args = vec!["commit", "-m", &message];
+    if amend {
+        args.push("--amend");
+    }
+    if allow_empty {
+        args.push("--allow-empty");
+    }
+    if no_verify {
+        args.push("--no-verify");
+    }
+    if signoff {
+        args.push("--signoff");
+    }
+
+    run_git(Some(&path), &args)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn undo_last_commit(path: String) -> Result<(String, String), String> {
+    let msg = run_git(Some(&path), &["log", "-1", "--pretty=%B"])?;
+    run_git(Some(&path), &["reset", "--soft", "HEAD~1"])?;
+    let mut lines = msg.lines();
+    let summary = lines.next().unwrap_or("").to_string();
+    let rest: Vec<&str> = lines.collect();
+    let desc = rest.join("\n").trim().to_string();
+    Ok((summary, desc))
+}
+
+#[tauri::command]
+pub fn get_commit_history(
+    path: String,
+    limit: Option<u32>,
+    branch_ref: Option<String>,
+) -> Result<Vec<CommitInfo>, String> {
+    let count = limit.unwrap_or(100).to_string();
+    let format = "%H%x1f%h%x1f%s%x1f%b%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%P%x1e";
+    let pretty_arg = format!("--pretty=format:{format}");
+    let mut args = vec!["log", "-n", &count, &pretty_arg];
+    let target = branch_ref.unwrap_or_default();
+    if !target.is_empty() {
+        args.push(&target);
+    }
+    let out = match run_git(Some(&path), &args) {
+        Ok(o) => o,
+        Err(_) => return Ok(Vec::new()),
+    };
+
+    let mut commits = Vec::new();
+    for rec in out.split('\x1e') {
+        let rec = rec.trim();
+        if rec.is_empty() {
+            continue;
+        }
+        let fields: Vec<&str> = rec.split('\x1f').collect();
+        if fields.len() >= 9 {
+            let refs = fields[7]
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            let parents = fields[8]
+                .split_whitespace()
+                .map(|s| s.to_string())
+                .collect();
+            commits.push(CommitInfo {
+                sha: fields[0].to_string(),
+                short_sha: fields[1].to_string(),
+                summary: fields[2].to_string(),
+                body: fields[3].trim().to_string(),
+                author_name: fields[4].to_string(),
+                author_email: fields[5].to_string(),
+                timestamp: fields[6].parse().unwrap_or(0),
+                refs,
+                parents,
+            });
+        }
+    }
+    Ok(commits)
+}
+
+#[tauri::command]
+pub fn get_commit_files(path: String, sha: String) -> Result<Vec<CommitFileChange>, String> {
+    let out = run_git(
+        Some(&path),
+        &["diff-tree", "--no-commit-id", "--name-status", "-r", "--root", &sha],
+    )?;
+    let mut files = Vec::new();
+    for line in out.lines() {
+        let parts: Vec<&str> = line.split('\t').collect();
+        if parts.len() >= 2 {
+            let code = parts[0].chars().next().unwrap_or('M');
+            let status = match code {
+                'A' => "added",
+                'D' => "deleted",
+                'R' => "renamed",
+                'C' => "copied",
+                _ => "modified",
+            };
+            let (file_path, old_path) = if parts.len() >= 3 {
+                (parts[2].to_string(), Some(parts[1].to_string()))
+            } else {
+                (parts[1].to_string(), None)
+            };
+            files.push(CommitFileChange {
+                path: file_path,
+                old_path,
+                status: status.to_string(),
+            });
+        }
+    }
+    Ok(files)
+}
+
+#[tauri::command]
+pub fn get_commit_file_diff(
+    path: String,
+    sha: String,
+    file_path: String,
+    ignore_whitespace: bool,
+) -> Result<FileDiff, String> {
+    let mut args = vec!["show", "--no-color", "--format=", "-U3"];
+    if ignore_whitespace {
+        args.push("-w");
+    }
+    args.push(&sha);
+    args.push("--");
+    args.push(&file_path);
+    let raw = run_git(Some(&path), &args).unwrap_or_default();
+    Ok(parse_unified_diff(&file_path, &raw))
+}
+
+#[tauri::command]
+pub fn revert_commit(path: String, sha: String) -> Result<(), String> {
+    run_git(Some(&path), &["revert", "--no-edit", &sha])?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn cherry_pick_commit(path: String, sha: String) -> Result<(), String> {
+    run_git(Some(&path), &["cherry-pick", &sha])?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn checkout_commit(path: String, sha: String) -> Result<(), String> {
+    run_git(Some(&path), &["checkout", &sha])?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn list_branches(path: String) -> Result<Vec<BranchInfo>, String> {
+    let format = "%(HEAD)%x1f%(refname:short)%x1f%(refname)%x1f%(upstream:short)%x1f%(objectname:short)%x1f%(committerdate:unix)%x1f%(authorname)";
+    let fmt_arg = format!("--format={format}");
+    let out = run_git(
+        Some(&path),
+        &["for-each-ref", "--sort=-committerdate", &fmt_arg, "refs/heads", "refs/remotes"],
+    )?;
+
+    let mut branches = Vec::new();
+    for line in out.lines() {
+        let fields: Vec<&str> = line.split('\x1f').collect();
+        if fields.len() >= 7 {
+            let full_ref = fields[2];
+            if full_ref.ends_with("/HEAD") {
+                continue;
+            }
+            let is_remote = full_ref.starts_with("refs/remotes/");
+            branches.push(BranchInfo {
+                name: fields[1].to_string(),
+                is_remote,
+                is_current: fields[0] == "*",
+                upstream: if fields[3].is_empty() {
+                    None
+                } else {
+                    Some(fields[3].to_string())
+                },
+                last_commit_sha: fields[4].to_string(),
+                last_commit_timestamp: fields[5].parse().unwrap_or(0),
+                last_commit_author: fields[6].to_string(),
+            });
+        }
+    }
+    Ok(branches)
+}
+
+#[tauri::command]
+pub fn create_branch(
+    path: String,
+    name: String,
+    start_point: Option<String>,
+) -> Result<(), String> {
+    let clean = name.trim();
+    if clean.is_empty() {
+        return Err("Branch name cannot be empty.".to_string());
+    }
+    let mut args = vec!["checkout", "-b", clean];
+    let sp = start_point.unwrap_or_default();
+    if !sp.trim().is_empty() {
+        args.push(sp.trim());
+    }
+    run_git(Some(&path), &args)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn checkout_branch(path: String, name: String, stash_changes: bool) -> Result<(), String> {
+    if stash_changes {
+        let _ = run_git(
+            Some(&path),
+            &["stash", "push", "-u", "-m", &format!("Desktop stash before switching to {name}")],
+        );
+    }
+    if let Some(local) = name.strip_prefix("origin/") {
+        if run_git(Some(&path), &["show-ref", "--verify", &format!("refs/heads/{local}")]).is_ok() {
+            run_git(Some(&path), &["checkout", local])?;
+        } else {
+            run_git(Some(&path), &["checkout", "-b", local, &name])?;
+        }
+    } else {
+        run_git(Some(&path), &["checkout", &name])?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn rename_branch(path: String, old_name: String, new_name: String) -> Result<(), String> {
+    run_git(Some(&path), &["branch", "-m", &old_name, new_name.trim()])?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_branch(path: String, name: String, force: bool) -> Result<(), String> {
+    let flag = if force { "-D" } else { "-d" };
+    run_git(Some(&path), &["branch", flag, &name])?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn merge_branch(path: String, branch: String) -> Result<(), String> {
+    run_git(Some(&path), &["merge", &branch])?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn squash_and_merge_branch(path: String, branch: String) -> Result<(), String> {
+    run_git(Some(&path), &["merge", "--squash", &branch])?;
+    let msg = format!("Squash merge branch '{branch}'");
+    run_git(Some(&path), &["commit", "-m", &msg])?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn rebase_branch(path: String, upstream: String) -> Result<(), String> {
+    run_git(Some(&path), &["rebase", &upstream])?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn abort_git_operation(path: String, op: String) -> Result<(), String> {
+    match op.as_str() {
+        "merge" => run_git(Some(&path), &["merge", "--abort"])?,
+        "rebase" => run_git(Some(&path), &["rebase", "--abort"])?,
+        "cherry-pick" => run_git(Some(&path), &["cherry-pick", "--abort"])?,
+        "revert" => run_git(Some(&path), &["revert", "--abort"])?,
+        _ => return Err("No operation to abort.".to_string()),
+    };
+    Ok(())
+}
+
+#[tauri::command]
+pub fn continue_git_operation(path: String, op: String) -> Result<(), String> {
+    match op.as_str() {
+        "merge" => run_git(Some(&path), &["commit", "--no-edit"])?,
+        "rebase" => run_git(Some(&path), &["rebase", "--continue"])?,
+        "cherry-pick" => run_git(Some(&path), &["cherry-pick", "--continue"])?,
+        "revert" => run_git(Some(&path), &["revert", "--continue"])?,
+        _ => return Err("No operation to continue.".to_string()),
+    };
+    Ok(())
+}
+
+#[tauri::command]
+pub fn compare_branches(path: String, base: String, head: String) -> Result<Vec<CommitInfo>, String> {
+    let range = format!("{base}..{head}");
+    get_commit_history(path, Some(100), Some(range))
+}
+
+#[tauri::command]
+pub fn fetch_origin(
+    path: String,
+    token: Option<String>,
+    username: Option<String>,
+    password: Option<String>,
+) -> Result<(), String> {
+    run_git_with_auth(
+        Some(&path),
+        &["fetch", "--prune", "origin"],
+        token.as_deref(),
+        username.as_deref(),
+        password.as_deref(),
+    )?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn pull_origin(
+    path: String,
+    token: Option<String>,
+    username: Option<String>,
+    password: Option<String>,
+) -> Result<(), String> {
+    run_git_with_auth(
+        Some(&path),
+        &["pull", "origin"],
+        token.as_deref(),
+        username.as_deref(),
+        password.as_deref(),
+    )?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn push_origin(
+    path: String,
+    branch: String,
+    force: bool,
+    set_upstream: bool,
+    token: Option<String>,
+    username: Option<String>,
+    password: Option<String>,
+) -> Result<(), String> {
+    let mut args = vec!["push"];
+    if force {
+        args.push("--force-with-lease");
+    }
+    if set_upstream {
+        args.push("-u");
+    }
+    args.push("origin");
+    args.push(&branch);
+    run_git_with_auth(
+        Some(&path),
+        &args,
+        token.as_deref(),
+        username.as_deref(),
+        password.as_deref(),
+    )?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn list_stashes(path: String) -> Result<Vec<StashInfo>, String> {
+    let out = run_git(
+        Some(&path),
+        &["stash", "list", "--pretty=format:%gd%x1f%gs%x1f%H%x1f%at"],
+    )
+    .unwrap_or_default();
+    let mut stashes = Vec::new();
+    for (idx, line) in out.lines().enumerate() {
+        let fields: Vec<&str> = line.split('\x1f').collect();
+        if fields.len() >= 4 {
+            let name = fields[0].to_string();
+            let msg = fields[1].to_string();
+            let branch = msg
+                .strip_prefix("WIP on ")
+                .or_else(|| msg.strip_prefix("On "))
+                .and_then(|s| s.split(':').next())
+                .unwrap_or("main")
+                .to_string();
+            let files_out = run_git(
+                Some(&path),
+                &["stash", "show", "--name-only", &name],
+            )
+            .unwrap_or_default();
+            let files: Vec<String> = files_out.lines().map(|s| s.to_string()).collect();
+            stashes.push(StashInfo {
+                index: idx as u32,
+                name,
+                branch,
+                message: msg,
+                sha: fields[2].to_string(),
+                timestamp: fields[3].parse().unwrap_or(0),
+                files,
+            });
+        }
+    }
+    Ok(stashes)
+}
+
+#[tauri::command]
+pub fn stash_all_changes(path: String, message: Option<String>) -> Result<(), String> {
+    let mut args = vec!["stash", "push", "-u"];
+    let msg = message.unwrap_or_default();
+    if !msg.trim().is_empty() {
+        args.push("-m");
+        args.push(msg.trim());
+    }
+    run_git(Some(&path), &args)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn pop_stash(path: String, stash_ref: String) -> Result<(), String> {
+    run_git(Some(&path), &["stash", "pop", &stash_ref])?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn drop_stash(path: String, stash_ref: String) -> Result<(), String> {
+    run_git(Some(&path), &["stash", "drop", &stash_ref])?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_stash_file_diff(
+    path: String,
+    stash_ref: String,
+    file_path: String,
+) -> Result<FileDiff, String> {
+    let raw = run_git(
+        Some(&path),
+        &["stash", "show", "-p", "--no-color", &stash_ref, "--", &file_path],
+    )
+    .unwrap_or_default();
+    Ok(parse_unified_diff(&file_path, &raw))
+}
+
+#[tauri::command]
+pub fn create_tag(path: String, name: String, target_sha: String) -> Result<(), String> {
+    run_git(Some(&path), &["tag", name.trim(), &target_sha])?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_tag(path: String, name: String) -> Result<(), String> {
+    run_git(Some(&path), &["tag", "-d", &name])?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_repo_settings(path: String) -> Result<RepoSettingsInfo, String> {
+    let remote_url = run_git(Some(&path), &["remote", "get-url", "origin"])
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let gitignore_path = Path::new(&path).join(".gitignore");
+    let gitignore_content = std::fs::read_to_string(gitignore_path).unwrap_or_default();
+    Ok(RepoSettingsInfo {
+        remote_name: "origin".to_string(),
+        remote_url,
+        gitignore_content,
+    })
+}
+
+#[tauri::command]
+pub fn save_repo_settings(
+    path: String,
+    remote_url: String,
+    gitignore_content: String,
+) -> Result<(), String> {
+    let trimmed = remote_url.trim();
+    if trimmed.is_empty() {
+        let _ = run_git(Some(&path), &["remote", "remove", "origin"]);
+    } else if run_git(Some(&path), &["remote", "get-url", "origin"]).is_ok() {
+        run_git(Some(&path), &["remote", "set-url", "origin", trimmed])?;
+    } else {
+        run_git(Some(&path), &["remote", "add", "origin", trimmed])?;
+    }
+    let gitignore_path = Path::new(&path).join(".gitignore");
+    if !gitignore_content.is_empty() || gitignore_path.exists() {
+        std::fs::write(gitignore_path, gitignore_content).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn default_gitignore_for(template: &str) -> &'static str {
+    match template {
+        "Node" => "node_modules/\ndist/\n.env\nnpm-debug.log*\n",
+        "Rust" => "target/\n**/*.rs.bk\nCargo.lock\n",
+        "Python" => "__pycache__/\n*.py[cod]\n.venv/\nvenv/\ndist/\n*.egg-info/\n",
+        "Go" => "*.exe\n*.test\n*.out\nvendor/\n",
+        "Java" => "*.class\n*.jar\ntarget/\nbuild/\n.gradle/\n",
+        "C++" => "build/\n*.o\n*.obj\n*.so\n*.a\n",
+        _ => ".DS_Store\n",
+    }
+}
+
+fn default_license_text(name: &str) -> &'static str {
+    match name {
+        "MIT" => "MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software.\n",
+        "Apache-2.0" => "Apache License\nVersion 2.0, January 2004\nhttp://www.apache.org/licenses/\n",
+        "GPL-3.0" => "GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n",
+        _ => "",
+    }
+}
