@@ -56,6 +56,7 @@ fn main() {
             system::open_in_editor,
             system::open_in_terminal,
             system::pick_folder_dialog,
+            system::set_interface_scale,
             git::get_global_git_config,
             git::set_global_git_config,
             git::add_local_repository,
@@ -63,6 +64,7 @@ fn main() {
             git::create_tutorial_repository,
             git::clone_repository,
             git::get_repo_status,
+            git::check_repo_fingerprint,
             git::get_file_diff,
             git::stage_files,
             git::unstage_files,
@@ -120,6 +122,11 @@ fn main() {
             }
 
             let win = builder.build()?;
+            let persisted = system::load_app_state_sync();
+            let initial_scale = (persisted.preferences.interface_scale.clamp(50, 250) as f64) / 100.0;
+            if (initial_scale - 1.0).abs() > f64::EPSILON {
+                let _ = win.set_zoom(initial_scale);
+            }
             if is_shot {
                 let _ = win.set_focusable(false);
             }

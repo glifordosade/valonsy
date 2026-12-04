@@ -39,6 +39,7 @@ const defaultPreferences: PreferencesState = {
   showSideBySideDiff: false,
   hideWhitespaceInDiff: false,
   sidebarWidth: 250,
+  interfaceScale: 100,
 }
 
 export function useAppState() {
@@ -57,7 +58,6 @@ export function useAppState() {
   const availableEditors = ref<ToolOption[]>([])
   const availableShells = ref<ToolOption[]>([])
   const accountRepos = ref<Record<string, { loading: boolean; error: string | null; repos: GitHubRepoItem[] }>>({})
-  const zoomLevel = shallowRef(1)
   const toastMessage = shallowRef<string | null>(null)
   let toastTimer: number | null = null
 
@@ -73,15 +73,36 @@ export function useAppState() {
       : 'light'
   })
 
-  function applyThemeToDom() {
-    document.body.classList.toggle('theme-dark', resolvedTheme.value === 'dark')
-    document.body.classList.toggle('underline-links', preferences.value.underlineLinks)
-    document.documentElement.style.zoom = String(zoomLevel.value)
+  function applyInterfaceScale(scalePercent: number) {
+    const clamped = Math.min(250, Math.max(50, Math.round(scalePercent || 100)))
+    invoke('set_interface_scale', { scalePercent: clamped })
+      .then(() => {
+        document.documentElement.style.zoom = ''
+      })
+      .catch(() => {
+        document.documentElement.style.zoom = String(clamped / 100)
+      })
   }
 
-  watch([resolvedTheme, () => preferences.value.underlineLinks, zoomLevel], applyThemeToDom, {
+  function applyThemeToDom() {
+    const isDark = resolvedTheme.value === 'dark'
+    document.documentElement.classList.toggle('theme-dark', isDark)
+    document.body.classList.toggle('theme-dark', isDark)
+    document.body.classList.toggle('underline-links', preferences.value.underlineLinks)
+  }
+
+  watch([resolvedTheme, () => preferences.value.underlineLinks], applyThemeToDom, {
     immediate: true,
   })
+
+  watch(
+    () => preferences.value.interfaceScale,
+    scale => {
+      if (loaded.value) {
+        applyInterfaceScale(scale)
+      }
+    }
+  )
 
   function showToast(msg: string) {
     toastMessage.value = msg
@@ -119,6 +140,8 @@ export function useAppState() {
     selectedRepositoryId.value = persisted.selectedRepositoryId ?? (repositories.value[0]?.id ?? null)
     welcomeCompleted.value = persisted.welcomeCompleted
     preferences.value = { ...defaultPreferences, ...(persisted.preferences ?? {}) }
+    const rawScale = Number(preferences.value.interfaceScale) || 100
+    preferences.value.interfaceScale = Math.min(250, Math.max(50, Math.round(rawScale)))
     if (editors.length > 0 && !editors.some(e => e.name === preferences.value.externalEditor)) {
       preferences.value.externalEditor = editors[0].name
     }
@@ -130,6 +153,7 @@ export function useAppState() {
     availableShells.value = shells
     loaded.value = true
     applyThemeToDom()
+    applyInterfaceScale(preferences.value.interfaceScale)
   }
 
   async function addAccount(account: Account) {
@@ -236,11 +260,13 @@ export function useAppState() {
 
   function adjustZoom(delta: number | 'reset') {
     if (delta === 'reset') {
-      zoomLevel.value = 1
+      void updatePreferences({ interfaceScale: 100 })
       showToast('Zoom reset to 100%')
     } else {
-      zoomLevel.value = Math.min(1.6, Math.max(0.75, Number((zoomLevel.value + delta).toFixed(2))))
-      showToast(`Zoom ${Math.round(zoomLevel.value * 100)}%`)
+      const current = preferences.value.interfaceScale || 100
+      const next = Math.min(200, Math.max(75, Math.round(current + delta * 100)))
+      void updatePreferences({ interfaceScale: next })
+      showToast(`Zoom ${next}%`)
     }
   }
 

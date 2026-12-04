@@ -54,6 +54,15 @@ interface SplitRow {
   right: DiffLine | null
 }
 
+const splitHunks = computed(() => {
+  const diff = activeDiff.value
+  if (!diff || !props.showSideBySide) return []
+  return diff.hunks.map(h => ({
+    header: h.header,
+    rows: buildSplitRows(h.lines),
+  }))
+})
+
 function buildSplitRows(lines: readonly DiffLine[]): SplitRow[] {
   const rows: SplitRow[] = []
   let i = 0
@@ -228,9 +237,9 @@ function buildSplitRows(lines: readonly DiffLine[]): SplitRow[] {
                 </template>
               </div>
               <div v-else class="diff-table">
-                <template v-for="(hunk, hi) in activeDiff.hunks" :key="hi">
+                <template v-for="(hunk, hi) in splitHunks" :key="hi">
                   <div class="diff-hunk-header">{{ hunk.header }}</div>
-                  <div v-for="(row, ri) in buildSplitRows(hunk.lines)" :key="ri" class="diff-split-row">
+                  <div v-for="(row, ri) in hunk.rows" :key="ri" class="diff-split-row">
                     <div class="split-half" :class="row.left ? `diff-${row.left.kind}` : 'diff-empty'">
                       <span class="diff-ln">{{ row.left?.oldLine ?? '' }}</span>
                       <span class="diff-code">{{ row.left ? expandTabs(row.left.content, tabSize) : '' }}</span>
@@ -315,9 +324,9 @@ function buildSplitRows(lines: readonly DiffLine[]): SplitRow[] {
             </template>
           </div>
           <div v-else class="diff-table">
-            <template v-for="(hunk, hi) in activeDiff.hunks" :key="hi">
+            <template v-for="(hunk, hi) in splitHunks" :key="hi">
               <div class="diff-hunk-header">{{ hunk.header }}</div>
-              <div v-for="(row, ri) in buildSplitRows(hunk.lines)" :key="ri" class="diff-split-row">
+              <div v-for="(row, ri) in hunk.rows" :key="ri" class="diff-split-row">
                 <div class="split-half" :class="row.left ? `diff-${row.left.kind}` : 'diff-empty'">
                   <span class="diff-ln">{{ row.left?.oldLine ?? '' }}</span>
                   <span class="diff-code">{{ row.left ? expandTabs(row.left.content, tabSize) : '' }}</span>
@@ -455,6 +464,7 @@ function buildSplitRows(lines: readonly DiffLine[]): SplitRow[] {
   display: flex;
   align-items: stretch;
   white-space: pre;
+  color: var(--diff-text-color);
 }
 
 .diff-split-row {
@@ -547,7 +557,12 @@ function buildSplitRows(lines: readonly DiffLine[]): SplitRow[] {
   border-radius: 4px;
   border: 1px solid var(--box-border-color);
   background-color: var(--box-background-color);
+  color: var(--text-color);
   cursor: pointer;
+}
+
+.sha-pill:hover {
+  border-color: var(--focus-color);
 }
 
 .commit-detail-body {
@@ -588,6 +603,7 @@ function buildSplitRows(lines: readonly DiffLine[]): SplitRow[] {
   background: transparent;
   border: none;
   border-bottom: 1px solid var(--box-border-color);
+  color: var(--text-color);
   text-align: left;
   cursor: pointer;
 }
@@ -666,6 +682,7 @@ function buildSplitRows(lines: readonly DiffLine[]): SplitRow[] {
   border-radius: 6px;
   border: 1px solid var(--box-border-color);
   background-color: var(--box-alt-background-color);
+  color: var(--text-color);
   text-align: left;
   cursor: pointer;
 }

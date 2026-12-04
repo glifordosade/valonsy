@@ -143,6 +143,8 @@ function toggleActions(sha: string) {
   padding: 8px 10px;
   border-bottom: 1px solid var(--box-border-color);
   cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: 0 54px;
 }
 
 .commit-item:hover {
@@ -211,6 +213,12 @@ function toggleActions(sha: string) {
   background-color: var(--box-alt-background-color);
   border: 1px solid var(--box-border-color);
   color: var(--text-color);
+}
+
+.commit-item.active .ref-pill {
+  background-color: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #ffffff;
 }
 
 .commit-context-actions {

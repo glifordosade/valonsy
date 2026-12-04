@@ -353,7 +353,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
   position: relative;
   display: flex;
   align-items: stretch;
-  border-right: 1px solid #000000;
+  border-right: 1px solid rgba(0, 0, 0, 0.35);
 }
 
 .branch-slot {
@@ -453,6 +453,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
   background: transparent;
   border: none;
   border-bottom: 2px solid transparent;
+  color: var(--text-secondary-color);
   cursor: pointer;
   font-weight: 600;
   display: flex;
@@ -462,6 +463,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
 }
 
 .foldout-tab.active {
+  color: var(--text-color);
   border-bottom-color: var(--tab-bar-active-color);
 }
 
@@ -490,10 +492,11 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
   display: flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid var(--box-border-contrast-color);
+  border: 1px solid var(--input-border-color);
   border-radius: 6px;
   padding: 0 8px;
-  background-color: var(--box-background-color);
+  background-color: var(--input-background-color);
+  color: var(--text-secondary-color);
 }
 
 .foldout-search input {
@@ -501,6 +504,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
   border: none;
   outline: none;
   background: transparent;
+  color: var(--text-color);
   padding: 5px 0;
 }
 
@@ -546,6 +550,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
   padding: 7px 10px;
   background: transparent;
   border: none;
+  color: var(--text-color);
   text-align: left;
   cursor: pointer;
   min-width: 0;

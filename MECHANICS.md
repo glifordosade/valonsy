@@ -8,10 +8,10 @@ Extracted from `/home/glifordosade/Downloads/GitHubDesktopSetup-x64.exe` (Squirr
   - Sets `SetDefaultDllDirectories(0x800)` (`LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`).
   - Parses `--checkInstall` (calls `0x4023d9` and appends `--silent`) and `--rerunningWithoutUAC` (elevation check `0x4062d8`; de-elevates via Shell COM `0x40653a` when elevated).
   - Initializes Common Controls (`dwSize = 8`, `dwICC = 0x404`).
-  - Verifies Windows version (`0x402304`) and .NET Framework prerequisite (`0x40115f` -> `0x4012ec`).
+  - Verifies Windows version (`0x402304`: `VerifyVersionInfoW` with `dwOSVersionInfoSize = 0x11c`, `dwMajorVersion = 6`, `dwMinorVersion = 0`) and .NET Framework prerequisite (`0x40115f` querying `SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full` `"Release"` -> `0x4012ec`).
 - **Squirrel payload extraction & launch** (`0x406702`):
   - Temp path buffer limit: `260` WCHARs (`0x104` / `MAX_PATH`); checks `SQUIRREL_TEMP`, otherwise `CSIDL_LOCAL_APPDATA` (`0x1c`) or `CSIDL_COMMON_APPDATA` (`0x23`), appending `\SquirrelTemp` and log `%s\SquirrelSetup.log`.
-  - Loads PE resource ID `131` (`0x83`), type `"DATA"`, requiring size `> 255` (`0xff`) bytes.
+  - Loads PE resource ID `131` (`0x83`), type `"DATA"` (`288,649,169` bytes), requiring size `> 255` (`0xff`) bytes.
   - Iterates embedded ZIP entries (`0x4060da`, `0x405758`) and strips path-traversal sequences (`\..\`, `\../`, `/../`, `/..\`, drive prefixes, leading slashes) in `0x405758`.
   - Executes `"%s\Update.exe" --install . %s` (`wShowWindow = 5`, timeout `0xffffffff` ms) and deletes extracted temp files afterward.
 - **Error UI & reboot handling** (`0x406221`, `0x401847`, `0x4012ec`):
@@ -50,3 +50,6 @@ Extracted from `/home/glifordosade/Downloads/GitHubDesktopSetup-x64.exe` (Squirr
 - Undo commit animation duration: `500` ms (`_variables.scss:466`)
 - Recommended commit summary max length: `50` characters (`commit-message.tsx:2165`)
 - Default diff tab size: `4` spaces (`app-store.ts:567`), selectable `[1, 2, 3, 4, 5, 6, 8, 10, 12]`
+
+## 5. Linux Interface Resize Extension (User-Requested)
+- Interface scale dropdown in **Options → Appearance** (`View → Interface size…`): default `100`%, selectable presets `[75, 80, 90, 100, 110, 125, 150, 175, 200]`% (plus any custom step from `Ctrl+=` / `Ctrl+-`, clamped `50`–`250`%), persisted in `state.json` and applied natively via `WebviewWindow::set_zoom(scale / 100.0)`.

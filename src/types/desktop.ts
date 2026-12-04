@@ -51,6 +51,7 @@ export interface PreferencesState {
   showSideBySideDiff: boolean
   hideWhitespaceInDiff: boolean
   sidebarWidth: number
+  interfaceScale: number
 }
 
 export interface PersistedAppState {
@@ -189,6 +190,14 @@ export interface ToolOption {
   id: string
   name: string
   command: string
+}
+
+export interface RepoWatchFingerprint {
+  statusChanged: boolean
+  activeFileChanged: boolean
+  fingerprint: string
+  activeFileStamp: string | null
+  elapsedMs: number
 }
 
 export type ActiveModal =

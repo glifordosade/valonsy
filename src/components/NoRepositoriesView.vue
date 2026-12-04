@@ -226,10 +226,11 @@ watch(
   display: flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid var(--box-border-contrast-color);
+  border: 1px solid var(--input-border-color);
   border-radius: 6px;
   padding: 0 8px;
-  background-color: var(--box-background-color);
+  background-color: var(--input-background-color);
+  color: var(--text-secondary-color);
 }
 
 .filter-input {
@@ -237,6 +238,7 @@ watch(
   border: none;
   outline: none;
   background: transparent;
+  color: var(--text-color);
   padding: 5px 0;
 }
 
@@ -256,6 +258,7 @@ watch(
   background: transparent;
   border: none;
   border-bottom: 1px solid var(--box-border-color);
+  color: var(--text-color);
   text-align: left;
   cursor: pointer;
 }

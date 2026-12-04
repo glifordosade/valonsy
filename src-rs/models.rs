@@ -59,6 +59,12 @@ pub struct PreferencesState {
     pub show_side_by_side_diff: bool,
     pub hide_whitespace_in_diff: bool,
     pub sidebar_width: u32,
+    #[serde(default = "default_interface_scale")]
+    pub interface_scale: u32,
+}
+
+fn default_interface_scale() -> u32 {
+    100
 }
 
 impl Default for PreferencesState {
@@ -92,6 +98,7 @@ impl Default for PreferencesState {
             show_side_by_side_diff: false,
             hide_whitespace_in_diff: false,
             sidebar_width: 250,
+            interface_scale: 100,
         }
     }
 }
@@ -274,4 +281,14 @@ pub struct ToolOption {
     pub id: String,
     pub name: String,
     pub command: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoWatchFingerprint {
+    pub status_changed: bool,
+    pub active_file_changed: bool,
+    pub fingerprint: String,
+    pub active_file_stamp: Option<String>,
+    pub elapsed_ms: u64,
 }

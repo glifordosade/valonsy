@@ -45,6 +45,27 @@ watch(
   }
 )
 
+watch(
+  () => repoState.activeTab.value,
+  tab => {
+    const repo = app.selectedRepository.value
+    if (!repo) return
+    const hideWs = app.preferences.value.hideWhitespaceInDiff
+    if (tab === 'history') {
+      const sha = repoState.selectedCommitSha.value
+      if (sha) {
+        void repoState.selectCommit(repo.path, sha, hideWs)
+      }
+    } else {
+      const activePath = repoState.activeChangedFile.value
+      const file = repoState.status.value?.changes.find(c => c.path === activePath)
+      if (file) {
+        void repoState.selectChangedFile(repo.path, file, hideWs)
+      }
+    }
+  }
+)
+
 function getSelectedEditorCmd(): string {
   if (app.preferences.value.useCustomEditor && app.preferences.value.customEditorPath) {
     return app.preferences.value.customEditorPath
@@ -429,6 +450,9 @@ function handleMenuAction(id: string) {
     case 'zoom-out':
       app.adjustZoom(-0.1)
       break
+    case 'interface-size':
+      modal.value = { type: 'preferences', tab: 'appearance' }
+      break
     case 'push':
       handleSyncAction('push')
       break
@@ -595,18 +619,73 @@ function startScreenshotLoopIfEnabled() {
   window.requestAnimationFrame(tick)
 }
 
+let autoReloadTimer: number | null = null
+let autoReloadDisposed = false
+
+function clearAutoReloadTimer() {
+  if (autoReloadTimer !== null) {
+    window.clearTimeout(autoReloadTimer)
+    autoReloadTimer = null
+  }
+}
+
+async function runAutoReloadOnce(): Promise<number> {
+  if (
+    autoReloadDisposed ||
+    document.hidden ||
+    !app.loaded.value ||
+    !app.welcomeCompleted.value ||
+    !app.selectedRepository.value
+  ) {
+    return 2500
+  }
+  return repoState.checkForUpdates(
+    app.selectedRepository.value,
+    activeAccount.value,
+    app.preferences.value.hideWhitespaceInDiff
+  )
+}
+
+function scheduleAutoReload(delayMs = 2500) {
+  if (autoReloadDisposed) return
+  clearAutoReloadTimer()
+  autoReloadTimer = window.setTimeout(async () => {
+    const nextDelay = await runAutoReloadOnce()
+    scheduleAutoReload(nextDelay)
+  }, delayMs)
+}
+
+function onWindowFocusOrVisible() {
+  if (document.hidden) return
+  void runAutoReloadOnce().then(nextDelay => {
+    scheduleAutoReload(nextDelay)
+  })
+}
+
 onMounted(async () => {
   await app.initialize()
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('mousemove', onMouseMove)
   window.addEventListener('mouseup', onMouseUp)
+  const isShotMode = Boolean(
+    (window as unknown as { __GH_DESKTOP_SCREENSHOT_MODE__?: boolean }).__GH_DESKTOP_SCREENSHOT_MODE__
+  )
+  if (!isShotMode) {
+    window.addEventListener('focus', onWindowFocusOrVisible)
+    document.addEventListener('visibilitychange', onWindowFocusOrVisible)
+    scheduleAutoReload(2500)
+  }
   startScreenshotLoopIfEnabled()
 })
 
 onUnmounted(() => {
+  autoReloadDisposed = true
+  clearAutoReloadTimer()
   window.removeEventListener('keydown', onKeyDown)
   window.removeEventListener('mousemove', onMouseMove)
   window.removeEventListener('mouseup', onMouseUp)
+  window.removeEventListener('focus', onWindowFocusOrVisible)
+  document.removeEventListener('visibilitychange', onWindowFocusOrVisible)
 })
 </script>
 
@@ -857,6 +936,7 @@ onUnmounted(() => {
   background: transparent;
   border: none;
   border-bottom: 2px solid transparent;
+  color: var(--text-secondary-color);
   cursor: pointer;
   font-weight: 600;
   display: flex;
@@ -870,6 +950,7 @@ onUnmounted(() => {
 }
 
 .sidebar-tab.active {
+  color: var(--text-color);
   border-bottom-color: var(--tab-bar-active-color);
 }
 

@@ -35,6 +35,19 @@
       "source": "GitHubDesktopSetup-x64.exe function 0x406221"
     },
     {
+      "name": "minimum windows version",
+      "group": "native-setup",
+      "value": "6.0",
+      "source": "GitHubDesktopSetup-x64.exe function 0x402304 (dwMajorVersion=6, dwMinorVersion=0)"
+    },
+    {
+      "name": "embedded payload size",
+      "group": "native-setup",
+      "value": 288649169,
+      "unit": "bytes",
+      "source": "GitHubDesktopSetup-x64.exe PE resource 131 DATA"
+    },
+    {
       "name": "min window width",
       "group": "window",
       "value": 960,
@@ -143,6 +156,13 @@
       "value": 500,
       "unit": "ms",
       "source": "app/styles/_variables.scss:466"
+    },
+    {
+      "name": "interface scale default",
+      "group": "layout",
+      "value": 100,
+      "unit": "%",
+      "estimated": true
     }
   ]
 }

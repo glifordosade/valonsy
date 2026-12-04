@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { shallowRef, onMounted, onUnmounted } from 'vue'
+import { computed, shallowRef, onMounted, onUnmounted } from 'vue'
 
 export interface MenuActionItem {
   id: string
@@ -45,8 +45,7 @@ function onDocClick(e: MouseEvent) {
 onMounted(() => document.addEventListener('mousedown', onDocClick))
 onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
 
-function menus(): Array<{ key: string; label: string; items: MenuActionItem[] }> {
-  return [
+const menuItems = computed<Array<{ key: string; label: string; items: MenuActionItem[] }>>(() => [
     {
       key: 'file',
       label: 'File',
@@ -96,6 +95,7 @@ function menus(): Array<{ key: string; label: string; items: MenuActionItem[] }>
         { id: 'zoom-reset', label: 'Reset zoom', shortcut: 'Ctrl+0' },
         { id: 'zoom-in', label: 'Zoom in', shortcut: 'Ctrl+=' },
         { id: 'zoom-out', label: 'Zoom out', shortcut: 'Ctrl+-' },
+        { id: 'interface-size', label: 'Interface size…' },
       ],
     },
     {
@@ -145,12 +145,12 @@ function menus(): Array<{ key: string; label: string; items: MenuActionItem[] }>
       ],
     },
   ]
-}
+)
 </script>
 
 <template>
   <nav class="menu-bar" aria-label="Application menu">
-    <div v-for="menu in menus()" :key="menu.key" class="menu-group">
+    <div v-for="menu in menuItems" :key="menu.key" class="menu-group">
       <button
         type="button"
         class="menu-trigger"

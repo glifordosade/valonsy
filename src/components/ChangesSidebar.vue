@@ -252,7 +252,7 @@ defineExpose({ focusSummary, summary, description })
       <textarea
         v-model="description"
         class="gh-textarea commit-desc"
-        rows="3"
+        wrap="soft"
         placeholder="Description"
         @keydown.ctrl.enter="submitCommit"
       />
@@ -373,7 +373,8 @@ defineExpose({ focusSummary, summary, description })
   gap: 6px;
   padding: 5px 10px;
   border-bottom: 1px solid var(--box-border-color);
-  background-color: var(--box-background-color);
+  background-color: var(--input-background-color);
+  color: var(--text-secondary-color);
 }
 
 .changes-filter-box input {
@@ -381,6 +382,7 @@ defineExpose({ focusSummary, summary, description })
   border: none;
   outline: none;
   background: transparent;
+  color: var(--text-color);
 }
 
 .changes-file-list {
@@ -402,6 +404,8 @@ defineExpose({ focusSummary, summary, description })
   padding: 6px 10px;
   border-bottom: 1px solid var(--box-border-color);
   cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: 0 30px;
 }
 
 .file-row:hover {
@@ -411,6 +415,15 @@ defineExpose({ focusSummary, summary, description })
 .file-row.active {
   background-color: var(--box-selected-active-background-color);
   color: var(--box-selected-active-text-color);
+}
+
+.file-row.active .mini-icon-btn {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.file-row.active .mini-icon-btn:hover {
+  background-color: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
 }
 
 .file-row-actions {
@@ -471,6 +484,7 @@ defineExpose({ focusSummary, summary, description })
   border: none;
   border-top: 1px solid var(--box-border-color);
   background-color: var(--box-alt-background-color);
+  color: var(--text-color);
   font-weight: 600;
   cursor: pointer;
   text-align: left;
@@ -551,8 +565,16 @@ defineExpose({ focusSummary, summary, description })
 }
 
 .commit-desc {
-  resize: vertical;
-  min-height: 54px;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  max-height: 360px;
+  resize: none;
+  overflow-y: auto;
+  overflow-x: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .commit-toolbar {

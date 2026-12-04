@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   --color-new: #22863a;
   --color-deleted: #cb2431;
   --color-modified: #aa8507;
@@ -52,6 +53,9 @@
   --box-selected-active-background-color: #0366d6;
   --box-selected-active-text-color: #ffffff;
   --box-placeholder-color: #6a737d;
+  --input-background-color: #ffffff;
+  --input-border-color: #d1d5da;
+  --select-arrow-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%23586069'%3E%3Cpath fill-rule='evenodd' d='M12.78 6.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 7.28a.75.75 0 0 1 1.06-1.06L8 9.94l3.72-3.72a.75.75 0 0 1 1.06 0Z'/%3E%3C/svg%3E");
 
   --spacing: 10px;
   --spacing-double: 20px;
@@ -112,7 +116,9 @@
   --banner-warning-background: #fffbdd;
 }
 
+:root.theme-dark,
 body.theme-dark {
+  color-scheme: dark;
   --color-new: #28a745;
   --color-deleted: #d73a49;
   --color-modified: #dbab09;
@@ -143,6 +149,9 @@ body.theme-dark {
   --box-hover-background-color: #2f363d;
   --box-selected-text-color: #f6f8fa;
   --box-placeholder-color: #959da5;
+  --input-background-color: #161b22;
+  --input-border-color: #444d56;
+  --select-arrow-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%23959da5'%3E%3Cpath fill-rule='evenodd' d='M12.78 6.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 7.28a.75.75 0 0 1 1.06-1.06L8 9.94l3.72-3.72a.75.75 0 0 1 1.06 0Z'/%3E%3C/svg%3E");
 
   --shadow-color: rgba(0, 0, 0, 0.5);
   --toolbar-background-color: #1f2428;
@@ -150,7 +159,7 @@ body.theme-dark {
   --toolbar-text-color: #f6f8fa;
   --toolbar-text-secondary-color: #959da5;
   --toolbar-button-active-color: #f6f8fa;
-  --toolbar-button-active-background-color: #24292e;
+  --toolbar-button-active-background-color: #1f2428;
   --toolbar-badge-background-color: #444d56;
 
   --app-menu-pane-background-color: #2f363d;
@@ -268,12 +277,39 @@ textarea {
 .gh-textarea,
 .gh-select {
   width: 100%;
-  background-color: var(--box-background-color);
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: var(--input-background-color);
   color: var(--text-color);
-  border: 1px solid var(--box-border-contrast-color);
+  border: 1px solid var(--input-border-color);
   border-radius: var(--button-border-radius);
   padding: 5px 8px;
   outline: none;
+}
+
+.gh-select {
+  background-image: var(--select-arrow-svg);
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 12px 12px;
+  padding-right: 26px;
+  cursor: pointer;
+}
+
+select option {
+  background-color: var(--box-background-color);
+  color: var(--text-color);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--box-placeholder-color);
+  opacity: 1;
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--button-background);
 }
 
 .gh-input:focus,

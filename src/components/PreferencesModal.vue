@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import OcticonIcon from './OcticonIcon.vue'
 import { getInitials } from '../utils/format'
@@ -37,6 +37,22 @@ const gitDefaultBranch = shallowRef(props.globalGitConfig.defaultBranch || 'main
 const saving = shallowRef(false)
 const errorMsg = shallowRef<string | null>(null)
 
+const baseScalePresets = [75, 80, 90, 100, 110, 125, 150, 175, 200]
+const interfaceScaleOptions = computed(() => {
+  const current = Number(draft.value.interfaceScale) || 100
+  if (baseScalePresets.includes(current)) {
+    return baseScalePresets
+  }
+  return [...baseScalePresets, current].sort((a, b) => a - b)
+})
+
+watch(
+  () => props.preferences.interfaceScale,
+  val => {
+    draft.value.interfaceScale = val
+  }
+)
+
 const tabs: Array<{ key: PreferencesTabKey; label: string; icon: string }> = [
   { key: 'accounts', label: 'Accounts', icon: 'person' },
   { key: 'integrations', label: 'Integrations', icon: 'code' },
@@ -49,8 +65,8 @@ const tabs: Array<{ key: PreferencesTabKey; label: string; icon: string }> = [
   { key: 'accessibility', label: 'Accessibility', icon: 'check' },
 ]
 
-const dotComAccounts = () => props.accounts.filter(a => !a.isEnterprise)
-const enterpriseAccounts = () => props.accounts.filter(a => a.isEnterprise)
+const dotComAccounts = computed(() => props.accounts.filter(a => !a.isEnterprise))
+const enterpriseAccounts = computed(() => props.accounts.filter(a => a.isEnterprise))
 
 async function pickCustomPath(target: 'editor' | 'shell') {
   const chosen = await invoke<string | null>('pick_folder_dialog', {
@@ -106,14 +122,14 @@ async function saveAndClose() {
           <!-- Accounts Tab -->
           <div v-if="activeTab === 'accounts'" class="tab-panel">
             <h3>GitHub.com</h3>
-            <div v-if="dotComAccounts().length === 0" class="cta-box">
+            <div v-if="dotComAccounts.length === 0" class="cta-box">
               <p>Sign in to your GitHub.com account to access your repositories.</p>
               <button type="button" class="gh-btn gh-btn-primary" @click="emit('dotComSignIn')">
                 Sign into GitHub.com
               </button>
             </div>
             <div v-else class="accounts-list">
-              <div v-for="acc in dotComAccounts()" :key="acc.id" class="account-row">
+              <div v-for="acc in dotComAccounts" :key="acc.id" class="account-row">
                 <div class="acc-left">
                   <div class="acc-avatar">
                     <img v-if="acc.avatarUrl" :src="acc.avatarUrl" alt="" />
@@ -134,14 +150,14 @@ async function saveAndClose() {
             </div>
 
             <h3 class="section-spacer">GitHub Enterprise</h3>
-            <div v-if="enterpriseAccounts().length === 0" class="cta-box">
+            <div v-if="enterpriseAccounts.length === 0" class="cta-box">
               <p>If you are using GitHub Enterprise at work, sign in to it to get access to your repositories.</p>
               <button type="button" class="gh-btn gh-btn-primary" @click="emit('enterpriseSignIn')">
                 Sign into GitHub Enterprise
               </button>
             </div>
             <div v-else class="accounts-list">
-              <div v-for="acc in enterpriseAccounts()" :key="acc.id" class="account-row">
+              <div v-for="acc in enterpriseAccounts" :key="acc.id" class="account-row">
                 <div class="acc-left">
                   <div class="acc-avatar">{{ getInitials(acc.name || acc.login) }}</div>
                   <div>
@@ -265,6 +281,19 @@ async function saveAndClose() {
                 <span>System</span>
               </label>
             </div>
+
+            <h3 class="section-spacer">Interface Size</h3>
+            <label class="form-field">
+              <span>Interface scale</span>
+              <select v-model.number="draft.interfaceScale" class="gh-select" aria-label="Interface scale">
+                <option v-for="pct in interfaceScaleOptions" :key="pct" :value="pct">
+                  {{ pct === 100 ? '100% (default)' : `${pct}%` }}
+                </option>
+              </select>
+            </label>
+            <p class="muted-note">
+              Resize the entire application interface by percentage. You can also use Ctrl+=, Ctrl+-, and Ctrl+0.
+            </p>
 
             <h3 class="section-spacer">Formatting &amp; Diff</h3>
             <label class="checkbox-row">
@@ -410,9 +439,14 @@ async function saveAndClose() {
 .close-x {
   background: transparent;
   border: none;
+  color: var(--text-secondary-color);
   font-size: 20px;
   cursor: pointer;
   line-height: 1;
+}
+
+.close-x:hover {
+  color: var(--text-color);
 }
 
 .modal-error {
@@ -445,6 +479,7 @@ async function saveAndClose() {
   border: none;
   border-radius: 6px;
   background: transparent;
+  color: var(--text-color);
   cursor: pointer;
   text-align: left;
 }
@@ -568,6 +603,8 @@ async function saveAndClose() {
   flex: 1;
   border: 1px solid var(--box-border-color);
   border-radius: 6px;
+  background-color: var(--box-alt-background-color);
+  color: var(--text-color);
   padding: 10px;
   display: flex;
   flex-direction: column;

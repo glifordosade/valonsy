@@ -948,8 +948,13 @@ async function submitRepoSettings() {
 .close-x {
   background: transparent;
   border: none;
+  color: var(--text-secondary-color);
   font-size: 20px;
   cursor: pointer;
+}
+
+.close-x:hover {
+  color: var(--text-color);
 }
 
 .modal-tabs {
@@ -963,11 +968,13 @@ async function submitRepoSettings() {
   background: transparent;
   border: none;
   border-bottom: 2px solid transparent;
+  color: var(--text-secondary-color);
   font-weight: 600;
   cursor: pointer;
 }
 
 .modal-tabs button.active {
+  color: var(--text-color);
   border-bottom-color: var(--tab-bar-active-color);
 }
 
@@ -1026,7 +1033,12 @@ async function submitRepoSettings() {
   background: transparent;
   border: none;
   border-bottom: 1px solid var(--box-border-color);
+  color: var(--text-color);
   cursor: pointer;
+}
+
+.clone-row:hover {
+  background-color: var(--box-hover-background-color);
 }
 
 .clone-row.selected {

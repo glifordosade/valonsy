@@ -10,6 +10,7 @@ import type {
   FileDiff,
   GitHubPullRequest,
   RepoStatus,
+  RepoWatchFingerprint,
   RepositoryEntry,
   StashInfo,
 } from '../types/desktop'
@@ -43,6 +44,15 @@ export function useRepository() {
   const lastError = shallowRef<string | null>(null)
   const undoableCommit = ref<{ summary: string; description: string; sha: string } | null>(null)
 
+  let refreshSeq = 0
+  let diffSeq = 0
+  let commitSeq = 0
+  let stashSeq = 0
+  let lastRepoPath: string | null = null
+  let lastFingerprint: string | null = null
+  let lastActiveFileStamp: string | null = null
+  let checkingUpdates = false
+
   const selectedCommit = computed(
     () => commits.value.find(c => c.sha === selectedCommitSha.value) ?? null
   )
@@ -66,9 +76,14 @@ export function useRepository() {
   async function refreshAll(
     repo: RepositoryEntry | null,
     account: Account | null,
-    ignoreWhitespace: boolean
+    ignoreWhitespace: boolean,
+    quiet = false
   ) {
+    const reqId = ++refreshSeq
     if (!repo) {
+      lastRepoPath = null
+      lastFingerprint = null
+      lastActiveFileStamp = null
       status.value = null
       branches.value = []
       commits.value = []
@@ -78,7 +93,15 @@ export function useRepository() {
       return
     }
 
-    loadingRepo.value = true
+    if (lastRepoPath !== repo.path) {
+      lastRepoPath = repo.path
+      lastFingerprint = null
+      lastActiveFileStamp = null
+    }
+
+    if (!quiet) {
+      loadingRepo.value = true
+    }
     lastError.value = null
     try {
       const [repoStatus, branchList, commitList, stashList] = await Promise.all([
@@ -92,6 +115,8 @@ export function useRepository() {
         invoke<StashInfo[]>('list_stashes', { path: repo.path }),
       ])
 
+      if (reqId !== refreshSeq) return
+
       status.value = repoStatus
       branches.value = branchList
       commits.value = commitList
@@ -104,13 +129,13 @@ export function useRepository() {
       }
       checkedChangedFiles.value = nextChecked
 
+      let targetChangedFile: ChangedFile | null = null
       if (repoStatus.changes.length > 0) {
         const stillExists = repoStatus.changes.some(c => c.path === activeChangedFile.value)
         const target = stillExists ? activeChangedFile.value! : repoStatus.changes[0].path
         activeChangedFile.value = target
         selectedChangedFiles.value = [target]
-        const fileObj = repoStatus.changes.find(c => c.path === target)!
-        await loadChangedFileDiff(repo.path, fileObj, ignoreWhitespace)
+        targetChangedFile = repoStatus.changes.find(c => c.path === target) ?? null
       } else {
         activeChangedFile.value = null
         selectedChangedFiles.value = []
@@ -119,51 +144,130 @@ export function useRepository() {
         }
       }
 
+      let targetCommitSha: string | null = null
       if (commitList.length > 0) {
         const commitStillExists = commitList.some(c => c.sha === selectedCommitSha.value)
-        const targetSha = commitStillExists ? selectedCommitSha.value! : commitList[0].sha
-        await selectCommit(repo.path, targetSha, ignoreWhitespace)
+        targetCommitSha = commitStillExists ? selectedCommitSha.value! : commitList[0].sha
+        selectedCommitSha.value = targetCommitSha
       } else {
         selectedCommitSha.value = null
         commitFiles.value = []
+        if (activeTab.value === 'history') {
+          currentDiff.value = null
+        }
       }
 
-      const gh = parseGitHubOwnerRepo(repoStatus.remoteUrl)
-      if (gh) {
-        const apiBase = account ? account.endpoint : 'https://api.github.com'
-        invoke<GitHubPullRequest[]>('fetch_pull_requests', {
-          endpoint: apiBase,
-          token: account?.token ?? null,
-          owner: gh.owner,
-          repo: gh.repo,
+      if (!quiet) {
+        loadingRepo.value = false
+      }
+
+      if (activeTab.value === 'changes' && targetChangedFile) {
+        void loadChangedFileDiff(repo.path, targetChangedFile, ignoreWhitespace)
+      } else if (activeTab.value === 'history' && targetCommitSha) {
+        void selectCommit(repo.path, targetCommitSha, ignoreWhitespace)
+      }
+
+      void invoke<RepoWatchFingerprint>('check_repo_fingerprint', {
+        path: repo.path,
+        lastFingerprint: null,
+        activeFile: targetChangedFile?.path ?? null,
+        lastActiveFileStamp: null,
+      })
+        .then(fp => {
+          if (reqId === refreshSeq && lastRepoPath === repo.path) {
+            lastFingerprint = fp.fingerprint
+            lastActiveFileStamp = fp.activeFileStamp
+          }
         })
-          .then(prs => {
-            pullRequests.value = prs
+        .catch(() => {})
+
+      if (!quiet) {
+        const gh = parseGitHubOwnerRepo(repoStatus.remoteUrl)
+        if (gh) {
+          const apiBase = account ? account.endpoint : 'https://api.github.com'
+          invoke<GitHubPullRequest[]>('fetch_pull_requests', {
+            endpoint: apiBase,
+            token: account?.token ?? null,
+            owner: gh.owner,
+            repo: gh.repo,
           })
-          .catch(() => {
-            pullRequests.value = []
-          })
-      } else {
-        pullRequests.value = []
+            .then(prs => {
+              if (reqId === refreshSeq) pullRequests.value = prs
+            })
+            .catch(() => {
+              if (reqId === refreshSeq) pullRequests.value = []
+            })
+        } else {
+          pullRequests.value = []
+        }
       }
     } catch (e) {
-      lastError.value = String(e)
+      if (reqId === refreshSeq && !quiet) {
+        lastError.value = String(e)
+      }
     } finally {
-      loadingRepo.value = false
+      if (reqId === refreshSeq && !quiet) {
+        loadingRepo.value = false
+      }
+    }
+  }
+
+  async function checkForUpdates(
+    repo: RepositoryEntry | null,
+    account: Account | null,
+    ignoreWhitespace: boolean
+  ): Promise<number> {
+    if (!repo || loadingRepo.value || syncingAction.value || checkingUpdates) {
+      return 2500
+    }
+    checkingUpdates = true
+    const reqAtStart = refreshSeq
+    const activePath =
+      activeTab.value === 'changes' && !showStashedChanges.value ? activeChangedFile.value : null
+    try {
+      const fp = await invoke<RepoWatchFingerprint>('check_repo_fingerprint', {
+        path: repo.path,
+        lastFingerprint,
+        activeFile: activePath,
+        lastActiveFileStamp,
+      })
+      if (reqAtStart !== refreshSeq || lastRepoPath !== repo.path) {
+        return 2500
+      }
+      lastFingerprint = fp.fingerprint
+      lastActiveFileStamp = fp.activeFileStamp
+
+      if (fp.statusChanged) {
+        await refreshAll(repo, account, ignoreWhitespace, true)
+      } else if (fp.activeFileChanged && activePath) {
+        const fileObj = status.value?.changes.find(c => c.path === activePath)
+        if (fileObj) {
+          await loadChangedFileDiff(repo.path, fileObj, ignoreWhitespace)
+        }
+      }
+      return Math.min(15000, Math.max(2500, (fp.elapsedMs || 0) * 10))
+    } catch {
+      return 4000
+    } finally {
+      checkingUpdates = false
     }
   }
 
   async function loadChangedFileDiff(repoPath: string, file: ChangedFile, ignoreWhitespace: boolean) {
+    const id = ++diffSeq
     try {
-      currentDiff.value = await invoke<FileDiff>('get_file_diff', {
+      const diff = await invoke<FileDiff>('get_file_diff', {
         path: repoPath,
         filePath: file.path,
         status: file.status,
         staged: file.staged && !file.unstaged,
         ignoreWhitespace,
       })
+      if (id === diffSeq) {
+        currentDiff.value = diff
+      }
     } catch (e) {
-      lastError.value = String(e)
+      if (id === diffSeq) lastError.value = String(e)
     }
   }
 
@@ -175,9 +279,11 @@ export function useRepository() {
   }
 
   async function selectCommit(repoPath: string, sha: string, ignoreWhitespace: boolean) {
+    const id = ++commitSeq
     selectedCommitSha.value = sha
     try {
       const files = await invoke<CommitFileChange[]>('get_commit_files', { path: repoPath, sha })
+      if (id !== commitSeq) return
       commitFiles.value = files
       if (files.length > 0) {
         selectedCommitFile.value = files[0].path
@@ -187,7 +293,7 @@ export function useRepository() {
         if (activeTab.value === 'history') currentDiff.value = null
       }
     } catch (e) {
-      lastError.value = String(e)
+      if (id === commitSeq) lastError.value = String(e)
     }
   }
 
@@ -197,29 +303,37 @@ export function useRepository() {
     filePath: string,
     ignoreWhitespace: boolean
   ) {
+    const id = ++diffSeq
     selectedCommitFile.value = filePath
     try {
-      currentDiff.value = await invoke<FileDiff>('get_commit_file_diff', {
+      const diff = await invoke<FileDiff>('get_commit_file_diff', {
         path: repoPath,
         sha,
         filePath,
         ignoreWhitespace,
       })
+      if (id === diffSeq) {
+        currentDiff.value = diff
+      }
     } catch (e) {
-      lastError.value = String(e)
+      if (id === diffSeq) lastError.value = String(e)
     }
   }
 
   async function loadStashDiff(repoPath: string, stashName: string, filePath: string) {
+    const id = ++stashSeq
     selectedStashFile.value = filePath
     try {
-      stashFileDiff.value = await invoke<FileDiff>('get_stash_file_diff', {
+      const diff = await invoke<FileDiff>('get_stash_file_diff', {
         path: repoPath,
         stashRef: stashName,
         filePath,
       })
+      if (id === stashSeq) {
+        stashFileDiff.value = diff
+      }
     } catch (e) {
-      lastError.value = String(e)
+      if (id === stashSeq) lastError.value = String(e)
     }
   }
 
@@ -264,6 +378,7 @@ export function useRepository() {
     filteredChanges,
     checkedFilePaths,
     refreshAll,
+    checkForUpdates,
     selectChangedFile,
     selectCommit,
     loadCommitFileDiff,
