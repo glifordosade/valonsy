@@ -141,7 +141,7 @@ const menuItems = computed<Array<{ key: string; label: string; items: MenuAction
       items: [
         { id: 'shortcuts', label: 'Keyboard shortcuts' },
         { id: 's1', separator: true },
-        { id: 'about', label: 'About GitHub Desktop' },
+        { id: 'about', label: 'About Valonsy' },
       ],
     },
   ]

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "GitHub Desktop Linux",
+  "productName": "Valonsy",
   "version": "3.7.1",
-  "identifier": "io.github.desktop.linux",
+  "identifier": "io.valonsy.desktop",
   "build": {
     "beforeBuildCommand": "npm run build",
     "frontendDist": "./dist"

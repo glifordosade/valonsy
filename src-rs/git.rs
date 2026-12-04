@@ -128,7 +128,7 @@ fn run_git_with_auth(
 fn write_temp_askpass(username: &str, password: &str) -> Result<std::path::PathBuf, String> {
     use std::os::unix::fs::PermissionsExt;
     let dir = std::env::temp_dir();
-    let file = dir.join(format!("gh-desktop-askpass-{}.sh", uuid::Uuid::new_v4()));
+    let file = dir.join(format!("valonsy-askpass-{}.sh", uuid::Uuid::new_v4()));
     let escaped_user = username.replace('\'', "'\\''");
     let escaped_pass = password.replace('\'', "'\\''");
     let script = format!(
@@ -351,7 +351,7 @@ pub async fn create_repository(
 pub async fn create_tutorial_repository() -> Result<RepositoryEntry, String> {
     spawn_blocking_git(|| {
         let home = dirs::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/tmp"));
-        let base = home.join("GitHubDesktop-Tutorial");
+        let base = home.join("Valonsy-Tutorial");
         if base.exists() {
             let _ = std::fs::remove_dir_all(&base);
         }
@@ -362,20 +362,20 @@ pub async fn create_tutorial_repository() -> Result<RepositoryEntry, String> {
         }
         std::fs::write(
             base.join("README.md"),
-            "# Welcome to GitHub Desktop Tutorial\n\nEdit this file or switch branches to practice committing and reviewing diffs.\n",
+            "# Welcome to Valonsy Tutorial\n\nEdit this file or switch branches to practice committing and reviewing diffs.\n",
         )
         .map_err(|e| e.to_string())?;
         run_git(Some(&root), &["add", "README.md"])?;
         run_git(Some(&root), &["commit", "-m", "Initial tutorial commit"])?;
         std::fs::write(
             base.join("README.md"),
-            "# Welcome to GitHub Desktop Tutorial\n\nEdit this file or switch branches to practice committing and reviewing diffs.\n\n- Try staging and committing this change!\n",
+            "# Welcome to Valonsy Tutorial\n\nEdit this file or switch branches to practice committing and reviewing diffs.\n\n- Try staging and committing this change!\n",
         )
         .map_err(|e| e.to_string())?;
 
         Ok(RepositoryEntry {
             id: uuid::Uuid::new_v4().to_string(),
-            name: "GitHubDesktop-Tutorial".to_string(),
+            name: "Valonsy-Tutorial".to_string(),
             path: root,
             alias: None,
             remote_url: None,

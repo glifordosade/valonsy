@@ -51,7 +51,7 @@ watch(
     <section class="no-repos-container">
       <header class="no-repos-header">
         <h1>Let's get started!</h1>
-        <p>Add a repository to GitHub Desktop to start collaborating</p>
+        <p>Add a repository to Valonsy to start collaborating</p>
       </header>
 
       <div class="no-repos-content">

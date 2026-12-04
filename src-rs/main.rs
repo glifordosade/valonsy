@@ -111,7 +111,7 @@ fn main() {
         .setup(move |app| {
             let is_shot = screenshot_path.is_some();
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("GitHub Desktop")
+                .title("Valonsy")
                 .inner_size(1120.0, 740.0)
                 .min_inner_size(960.0, 660.0)
                 .resizable(true)

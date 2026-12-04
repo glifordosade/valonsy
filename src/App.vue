@@ -226,7 +226,7 @@ function requestRemoveRepository(repoId: string) {
     modal.value = {
       type: 'confirm-action',
       title: 'Remove repository',
-      message: `Remove "${target.alias || target.name}" from GitHub Desktop? The files on disk will not be deleted.`,
+      message: `Remove "${target.alias || target.name}" from Valonsy? The files on disk will not be deleted.`,
       confirmLabel: 'Remove',
       danger: true,
       onConfirm: () => app.removeRepository(repoId),

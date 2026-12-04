@@ -437,7 +437,7 @@ async function submitRepoSettings() {
           <button
             type="button"
             class="gh-btn gh-btn-primary"
-            @click="openExternal('https://github.com/settings/tokens/new?scopes=repo,user,workflow&description=GitHub+Desktop+Linux')"
+            @click="openExternal('https://github.com/settings/tokens/new?scopes=repo,user,workflow&description=Valonsy')"
           >
             Continue with browser
           </button>
@@ -865,11 +865,11 @@ async function submitRepoSettings() {
     <!-- About Modal -->
     <div v-else-if="modal.type === 'about'" class="modal-dialog">
       <div class="modal-header">
-        <h2>About GitHub Desktop Linux</h2>
+        <h2>About Valonsy</h2>
         <button type="button" class="close-x" @click="emit('close')">×</button>
       </div>
       <div class="modal-body">
-        <h3>GitHub Desktop for Linux</h3>
+        <h3>Valonsy for Linux</h3>
         <p>Version 3.7.1 (Tauri v2 + Vue 3)</p>
         <p class="modal-desc">
           Native Linux desktop Git client with GitHub.com and GitHub Enterprise authentication, unified &amp; split diff viewer, branch/stash/history workflows, and Linux packaging for Arch, Debian, Fedora, and AppImage.

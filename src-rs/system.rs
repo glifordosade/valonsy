@@ -4,6 +4,11 @@ use std::process::Command;
 
 fn state_file_path() -> PathBuf {
     let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("/tmp"));
+    base.join("valonsy").join("state.json")
+}
+
+fn legacy_state_file_path() -> PathBuf {
+    let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("/tmp"));
     base.join("gh-desktop-linux").join("state.json")
 }
 
@@ -16,7 +21,12 @@ pub async fn load_app_state() -> PersistedAppState {
 
 pub fn load_app_state_sync() -> PersistedAppState {
     let path = state_file_path();
-    if let Ok(content) = std::fs::read_to_string(path) {
+    let candidate = if path.exists() {
+        path
+    } else {
+        legacy_state_file_path()
+    };
+    if let Ok(content) = std::fs::read_to_string(candidate) {
         if let Ok(parsed) = serde_json::from_str::<PersistedAppState>(&content) {
             return parsed;
         }

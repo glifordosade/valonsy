@@ -1,10 +1,10 @@
-# GitHub Desktop for Linux (Personal Exploration)
+# Valonsy (Personal Exploration)
 
 > **Personal Project Notice:** This repository is a **personal exploration project** built to experiment with bringing a GitHub Desktop-style workflow natively to Linux using **Tauri v2**, **Vue 3**, **TypeScript**, and **Rust**. It is **not** an official GitHub product and is not affiliated with, endorsed by, or maintained by GitHub, Inc.
 
 ## Overview
 
-This desktop application recreates the core Git and GitHub Desktop experience natively for Linux without requiring Electron. It runs a lightweight Rust backend (invoking system `git` and the GitHub REST API) paired with a Vue 3 + TypeScript frontend rendered via WebKitGTK.
+Valonsy is a desktop Git client that recreates the core Git and GitHub Desktop experience natively for Linux without requiring Electron. It runs a lightweight Rust backend (invoking system `git` and the GitHub REST API) paired with a Vue 3 + TypeScript frontend rendered via WebKitGTK.
 
 ### Highlights & Features
 
@@ -36,18 +36,18 @@ Pre-built Linux packages are generated under `target/release/bundle/` in four fo
 
 | Format | Target Distributions | Generated Bundle |
 |---|---|---|
-| **AppImage** | Universal Linux (x86_64) | `GitHub Desktop Linux_3.7.1_amd64.AppImage` |
-| **Debian (`.deb`)** | Debian, Ubuntu, Linux Mint, Pop!_OS | `GitHub Desktop Linux_3.7.1_amd64.deb` |
-| **RPM (`.rpm`)** | Fedora, RHEL, openSUSE, CentOS | `GitHub Desktop Linux-3.7.1-1.x86_64.rpm` |
-| **Arch (`pacman`)** | Arch Linux, Manjaro, EndeavourOS | `PKGBUILD` + `GitHub Desktop Linux_3.7.1_x86_64.tar.gz` |
+| **AppImage** | Universal Linux (x86_64) | `Valonsy_3.7.1_amd64.AppImage` |
+| **Debian (`.deb`)** | Debian, Ubuntu, Linux Mint, Pop!_OS | `Valonsy_3.7.1_amd64.deb` |
+| **RPM (`.rpm`)** | Fedora, RHEL, openSUSE, CentOS | `Valonsy-3.7.1-1.x86_64.rpm` |
+| **Arch (`pacman`)** | Arch Linux, Manjaro, EndeavourOS | `PKGBUILD` + `Valonsy_3.7.1_x86_64.tar.gz` |
 
 ### 1. AppImage (Portable, No Installation Required)
 
 Make the `.AppImage` file executable and run it directly:
 
 ```bash
-chmod +x "GitHub Desktop Linux_3.7.1_amd64.AppImage"
-./"GitHub Desktop Linux_3.7.1_amd64.AppImage"
+chmod +x "Valonsy_3.7.1_amd64.AppImage"
+./"Valonsy_3.7.1_amd64.AppImage"
 ```
 
 ### 2. Debian / Ubuntu (`.deb`)
@@ -55,13 +55,13 @@ chmod +x "GitHub Desktop Linux_3.7.1_amd64.AppImage"
 Install the `.deb` package with `apt` (recommended so dependencies are resolved automatically):
 
 ```bash
-sudo apt install "./GitHub Desktop Linux_3.7.1_amd64.deb"
+sudo apt install "./Valonsy_3.7.1_amd64.deb"
 ```
 
 Or using `dpkg`:
 
 ```bash
-sudo dpkg -i "GitHub Desktop Linux_3.7.1_amd64.deb"
+sudo dpkg -i "Valonsy_3.7.1_amd64.deb"
 sudo apt-get install -f
 ```
 
@@ -70,7 +70,7 @@ sudo apt-get install -f
 Install the `.rpm` package using `dnf`:
 
 ```bash
-sudo dnf install "./GitHub Desktop Linux-3.7.1-1.x86_64.rpm"
+sudo dnf install "./Valonsy-3.7.1-1.x86_64.rpm"
 ```
 
 ### 4. Arch Linux (`pacman` / `PKGBUILD`)
@@ -89,7 +89,7 @@ makepkg -si
 All user accounts, access tokens, repository lists, and preferences are stored **locally per Linux user** at:
 
 ```text
-~/.config/gh-desktop-linux/state.json
+~/.config/valonsy/state.json
 ```
 
 Credentials and personal data are **never** baked into compiled binaries or installer packages. Installing a built package on another machine starts from a clean welcome screen.

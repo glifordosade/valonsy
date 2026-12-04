@@ -67,7 +67,7 @@ function goConfigureGit() {
 function openDotComBrowser() {
   browserOpened.value = true
   openExternal(
-    'https://github.com/settings/tokens/new?scopes=repo,user,workflow&description=GitHub+Desktop+Linux'
+    'https://github.com/settings/tokens/new?scopes=repo,user,workflow&description=Valonsy'
   )
 }
 
@@ -75,7 +75,7 @@ function openEnterpriseBrowser() {
   browserOpened.value = true
   const base = enterpriseHtmlUrl.value.replace(/\/+$/, '')
   openExternal(
-    `${base}/settings/tokens/new?scopes=repo,user,workflow&description=GitHub+Desktop+Linux`
+    `${base}/settings/tokens/new?scopes=repo,user,workflow&description=Valonsy`
   )
 }
 
@@ -139,10 +139,10 @@ function handleFinishGit() {
       <div class="welcome-content">
         <section v-if="step === 'start'" class="welcome-section">
           <h1 class="welcome-title">
-            Welcome to <span>GitHub Desktop</span>
+            Welcome to <span>Valonsy</span>
           </h1>
           <p class="welcome-text">
-            GitHub Desktop is a seamless way to contribute to projects on GitHub and GitHub Enterprise. Sign in below to get started with your existing projects.
+            Valonsy is a seamless way to contribute to projects on GitHub and GitHub Enterprise. Sign in below to get started with your existing projects.
           </p>
 
           <div class="welcome-main-buttons">

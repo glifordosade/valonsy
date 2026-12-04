@@ -127,7 +127,7 @@ pub async fn authenticate_with_token(
     let user_url = format!("{}/user", endpoint.trim_end_matches('/'));
     let resp = client
         .get(&user_url)
-        .header(USER_AGENT, "GitHubDesktop-Linux/3.7.1")
+        .header(USER_AGENT, "Valonsy/3.7.1")
         .header(ACCEPT, "application/vnd.github+json")
         .header(AUTHORIZATION, format!("Bearer {clean_token}"))
         .send()
@@ -149,7 +149,7 @@ pub async fn authenticate_with_token(
         let emails_url = format!("{}/user/emails", endpoint.trim_end_matches('/'));
         if let Ok(er) = client
             .get(&emails_url)
-            .header(USER_AGENT, "GitHubDesktop-Linux/3.7.1")
+            .header(USER_AGENT, "Valonsy/3.7.1")
             .header(ACCEPT, "application/vnd.github+json")
             .header(AUTHORIZATION, format!("Bearer {clean_token}"))
             .send()
@@ -197,7 +197,7 @@ pub async fn fetch_github_repositories(
     );
     let resp = client
         .get(&url)
-        .header(USER_AGENT, "GitHubDesktop-Linux/3.7.1")
+        .header(USER_AGENT, "Valonsy/3.7.1")
         .header(ACCEPT, "application/vnd.github+json")
         .header(AUTHORIZATION, format!("Bearer {}", token.trim()))
         .send()
@@ -241,7 +241,7 @@ pub async fn fetch_pull_requests(
     );
     let mut req = client
         .get(&url)
-        .header(USER_AGENT, "GitHubDesktop-Linux/3.7.1")
+        .header(USER_AGENT, "Valonsy/3.7.1")
         .header(ACCEPT, "application/vnd.github+json");
     if let Some(tok) = token {
         if !tok.trim().is_empty() {
@@ -286,7 +286,7 @@ pub async fn publish_github_repository(
     });
     let resp = client
         .post(&url)
-        .header(USER_AGENT, "GitHubDesktop-Linux/3.7.1")
+        .header(USER_AGENT, "Valonsy/3.7.1")
         .header(ACCEPT, "application/vnd.github+json")
         .header(AUTHORIZATION, format!("Bearer {}", token.trim()))
         .json(&body)
