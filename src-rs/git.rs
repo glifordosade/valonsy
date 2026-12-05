@@ -134,28 +134,50 @@ fn run_git_with_auth(
 /// Loopback trampoline buffer ceiling from desktop-askpass-trampoline.exe (0x1400010c0)
 /// and git-credential-desktop.exe (0x140001127).
 pub(crate) const TRAMPOLINE_MAX_PAYLOAD_BYTES: usize = 0x1000;
+/// ProcessProxy_0002 handshake frame size (`0x92` = 18-byte header + 128-byte token)
+/// and max token bytes (`0x80`) from process-proxy.exe (0x140003280).
+pub(crate) const PROCESS_PROXY_HANDSHAKE_BYTES: usize = 0x92;
+pub(crate) const PROCESS_PROXY_MAX_TOKEN_BYTES: usize = 0x80;
 
 fn write_temp_askpass(username: &str, password: &str) -> Result<std::path::PathBuf, String> {
-    use std::os::unix::fs::PermissionsExt;
     if username.len() > TRAMPOLINE_MAX_PAYLOAD_BYTES || password.len() > TRAMPOLINE_MAX_PAYLOAD_BYTES {
         return Err(format!(
             "Credential exceeds trampoline buffer limit of {TRAMPOLINE_MAX_PAYLOAD_BYTES} bytes."
         ));
     }
     let dir = std::env::temp_dir();
-    let file = dir.join(format!("valonsy-askpass-{}.sh", uuid::Uuid::new_v4()));
-    let escaped_user = username.replace('\'', "'\\''");
-    let escaped_pass = password.replace('\'', "'\\''");
-    let script = format!(
-        "#!/bin/sh\ncase \"$1\" in\n  *Username*|*username*) printf '%s\\n' '{escaped_user}' ;;\n  *) printf '%s\\n' '{escaped_pass}' ;;\nesac\n"
-    );
-    std::fs::write(&file, script).map_err(|e| format!("Failed to create askpass helper: {e}"))?;
-    let mut perms = std::fs::metadata(&file)
-        .map_err(|e| e.to_string())?
-        .permissions();
-    perms.set_mode(0o700);
-    std::fs::set_permissions(&file, perms).map_err(|e| e.to_string())?;
-    Ok(file)
+    #[cfg(windows)]
+    {
+        let file = dir.join(format!("valonsy-askpass-{}.cmd", uuid::Uuid::new_v4()));
+        let sanitize_cmd = |s: &str| s.replace('^', "^^").replace('&', "^&").replace('|', "^|").replace('<', "^<").replace('>', "^>").replace('%', "%%");
+        let u = sanitize_cmd(username);
+        let p = sanitize_cmd(password);
+        let script = format!(
+            "@echo off\r\nset PROMPT=%~1\r\necho %PROMPT% | findstr /I \"Username\" >nul\r\nif %errorlevel%==0 (\r\n  echo({u}\r\n) else (\r\n  echo({p}\r\n)\r\n"
+        );
+        std::fs::write(&file, script).map_err(|e| format!("Failed to create askpass helper: {e}"))?;
+        return Ok(file);
+    }
+    #[cfg(not(windows))]
+    {
+        let file = dir.join(format!("valonsy-askpass-{}.sh", uuid::Uuid::new_v4()));
+        let escaped_user = username.replace('\'', "'\\''");
+        let escaped_pass = password.replace('\'', "'\\''");
+        let script = format!(
+            "#!/bin/sh\ncase \"$1\" in\n  *Username*|*username*) printf '%s\\n' '{escaped_user}' ;;\n  *) printf '%s\\n' '{escaped_pass}' ;;\nesac\n"
+        );
+        std::fs::write(&file, script).map_err(|e| format!("Failed to create askpass helper: {e}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = std::fs::metadata(&file)
+                .map_err(|e| e.to_string())?
+                .permissions();
+            perms.set_mode(0o700);
+            std::fs::set_permissions(&file, perms).map_err(|e| e.to_string())?;
+        }
+        Ok(file)
+    }
 }
 
 #[tauri::command]
@@ -388,7 +410,7 @@ pub async fn create_repository(
 #[tauri::command]
 pub async fn create_tutorial_repository() -> Result<RepositoryEntry, String> {
     spawn_blocking_git(|| {
-        let home = dirs::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/tmp"));
+        let home = dirs::home_dir().unwrap_or_else(std::env::temp_dir);
         let base = home.join("Valonsy-Tutorial");
         if base.exists() {
             let _ = std::fs::remove_dir_all(&base);

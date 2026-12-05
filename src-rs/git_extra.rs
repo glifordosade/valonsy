@@ -5,18 +5,22 @@ use crate::models::{
 };
 use std::collections::HashMap;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const LOG_FORMAT: &str = "%H%x1f%h%x1f%s%x1f%b%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%P%x1e";
 
 fn write_temp_script(prefix: &str, body: &str) -> Result<PathBuf, String> {
-    let p = std::env::temp_dir().join(format!("{prefix}-{}.sh", uuid::Uuid::new_v4()));
+    let ext = if cfg!(windows) { "cmd" } else { "sh" };
+    let p = std::env::temp_dir().join(format!("{prefix}-{}.{ext}", uuid::Uuid::new_v4()));
     std::fs::write(&p, body).map_err(|e| e.to_string())?;
-    let mut perms = std::fs::metadata(&p).map_err(|e| e.to_string())?.permissions();
-    perms.set_mode(0o700);
-    std::fs::set_permissions(&p, perms).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(&p).map_err(|e| e.to_string())?.permissions();
+        perms.set_mode(0o700);
+        std::fs::set_permissions(&p, perms).map_err(|e| e.to_string())?;
+    }
     Ok(p)
 }
 
@@ -223,11 +227,14 @@ pub async fn run_interactive_rebase(
         let todo_path = std::env::temp_dir().join(format!("valonsy-todo-{}.txt", uuid::Uuid::new_v4()));
         std::fs::write(&todo_path, todo_lines.join("\n") + "\n").map_err(|e| e.to_string())?;
 
-        let todo_esc = todo_path.to_string_lossy().replace('\'', "'\\''");
-        let seq_script = write_temp_script(
-            "valonsy-seq-ed",
-            &format!("#!/bin/sh\ncp '{todo_esc}' \"$1\"\n"),
-        )?;
+        let seq_body = if cfg!(windows) {
+            let todo_win = todo_path.to_string_lossy();
+            format!("@echo off\r\ncopy /Y \"{todo_win}\" \"%~1\" >nul\r\n")
+        } else {
+            let todo_esc = todo_path.to_string_lossy().replace('\'', "'\\''");
+            format!("#!/bin/sh\ncp '{todo_esc}' \"$1\"\n")
+        };
+        let seq_script = write_temp_script("valonsy-seq-ed", &seq_body)?;
 
         let mut msg_paths = Vec::new();
         let mut msg_script = None;
@@ -241,13 +248,18 @@ pub async fn run_interactive_rebase(
             }
             let counter_file = queue_dir.join("idx");
             std::fs::write(&counter_file, "0").map_err(|e| e.to_string())?;
-            let qd = queue_dir.to_string_lossy().replace('\'', "'\\''");
-            let ed_script = write_temp_script(
-                "valonsy-msg-ed",
-                &format!(
+            let ed_body = if cfg!(windows) {
+                let qd_win = queue_dir.to_string_lossy();
+                format!(
+                    "@echo off\r\nsetlocal enabledelayedexpansion\r\nset /a idx=0\r\nif exist \"{qd_win}\\idx\" set /p idx=<\"{qd_win}\\idx\"\r\nset /a next=idx+1\r\necho !next!>\"{qd_win}\\idx\"\r\nset padded=0000!idx!\r\nset padded=!padded:~-4!\r\nif exist \"{qd_win}\\!padded!.txt\" copy /Y \"{qd_win}\\!padded!.txt\" \"%~1\" >nul\r\n"
+                )
+            } else {
+                let qd = queue_dir.to_string_lossy().replace('\'', "'\\''");
+                format!(
                     "#!/bin/sh\ni=$(cat '{qd}/idx' 2>/dev/null || echo 0)\nnext=$((i + 1))\necho \"$next\" > '{qd}/idx'\nf=$(printf '%s/%04d.txt' '{qd}' \"$i\")\nif [ -f \"$f\" ]; then cp \"$f\" \"$1\"; fi\n"
-                ),
-            )?;
+                )
+            };
+            let ed_script = write_temp_script("valonsy-msg-ed", &ed_body)?;
             msg_script = Some((ed_script, queue_dir));
         }
 

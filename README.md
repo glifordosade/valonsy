@@ -81,12 +81,14 @@ Valonsy provides a fast, keyboard-friendly desktop interface over system `git` (
 
 Pre-built Linux packages are generated under `target/release/bundle/` in four formats:
 
-| Format | Target Distributions | Generated Bundle |
+| Format | Target Systems & Architectures | Generated Bundle |
 |---|---|---|
-| **AppImage** | Universal Linux (`x86_64`) | `Valonsy_1.0.0_amd64.AppImage` |
-| **Debian (`.deb`)** | Debian, Ubuntu, Linux Mint, Pop!_OS | `Valonsy_1.0.0_amd64.deb` |
-| **RPM (`.rpm`)** | Fedora, RHEL, openSUSE, CentOS | `Valonsy-1.0.0-1.x86_64.rpm` |
-| **Arch (`pacman`)** | Arch Linux, Manjaro, EndeavourOS | `PKGBUILD` + `Valonsy_1.0.0_x86_64.tar.gz` |
+| **Windows NSIS (`.exe`)** | Windows (`x86_64`, `x86` / `i686`, `ARM64`) | `Valonsy_1.0.0_<arch>-setup.exe` |
+| **Windows MSI (`.msi`)** | Windows (`x86_64`, `x86` / `i686`, `ARM64`) | `Valonsy_1.0.0_<arch>_en-US.msi` |
+| **AppImage** | Universal Linux (`x86_64`, `ARM64`, `ARMv7`) | `Valonsy_1.0.0_<arch>.AppImage` |
+| **Debian (`.deb`)** | Debian, Ubuntu, Linux Mint, Pop!_OS (`amd64`, `arm64`, `armhf`) | `Valonsy_1.0.0_<arch>.deb` |
+| **RPM (`.rpm`)** | Fedora, RHEL, openSUSE, CentOS (`x86_64`, `aarch64`, `armv7hl`) | `Valonsy-1.0.0-1.<arch>.rpm` |
+| **Arch (`pacman`)** | Arch Linux, Manjaro, EndeavourOS | `PKGBUILD` + `Valonsy_1.0.0_<arch>.tar.gz` |
 
 ### 1. AppImage (Portable, No Installation Required)
 
@@ -142,7 +144,8 @@ Credentials are never baked into compiled binaries or installer packages. Instal
 - **Node.js** (18+) & **npm**
 - **Rust** toolchain (`rustc` / `cargo`)
 - **Git** (and optional **Mercurial `hg`**, **Git LFS `git-lfs`**, **OpenSSH `ssh-keygen`/`ssh-add`** for extra workflows)
-- **WebKitGTK 4.1** & **GTK 3** development packages (plus `rpm-build` / `dpkg` / `libfuse2` when packaging all targets)
+- **Linux builds:** WebKitGTK 4.1 & GTK 3 development packages (plus `rpm-build` / `dpkg` / `libfuse2`) for `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` (ARM64), or `armv7-unknown-linux-gnueabihf` (ARMv7)
+- **Windows builds:** MSVC Build Tools + NSIS / WiX (on Windows or via `.github/workflows/build-installers.yml`) for `x86_64-pc-windows-msvc` (x64), `i686-pc-windows-msvc` (x86 32-bit), and `aarch64-pc-windows-msvc` (ARM64)
 
 ### Build Commands
 
@@ -158,11 +161,23 @@ Credentials are never baked into compiled binaries or installer packages. Instal
    npm run build
    ```
 
-3. Build the release binary and Linux installers (`.deb`, `.rpm`, `.AppImage`, `pacman`):
+3. Build installers for the current OS or a specific architecture target:
 
    ```bash
    npx tauri build
+
+   # Windows (run on Windows with MSVC + target installed)
+   npm run tauri:build:win-x64
+   npm run tauri:build:win-x86
+   npm run tauri:build:win-arm64
+
+   # Linux (run on matching Linux host or cross sysroot)
+   npm run tauri:build:linux-x64
+   npm run tauri:build:linux-arm64
+   npm run tauri:build:linux-armv7
    ```
+
+> **Note:** On a Linux `x86_64` host without cross-compilation sysroots/toolchains, `npx tauri build` compiles native Linux `x86_64` bundles directly, while Windows (`x64`/`x86`/`ARM64`) and Linux `ARM64`/`ARMv7` installers can be built on native runners via `.github/workflows/build-installers.yml`.
 
 ---
 

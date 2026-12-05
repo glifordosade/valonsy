@@ -8,7 +8,13 @@
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "tauri:build:win-x64": "tauri build --target x86_64-pc-windows-msvc",
+    "tauri:build:win-x86": "tauri build --target i686-pc-windows-msvc",
+    "tauri:build:win-arm64": "tauri build --target aarch64-pc-windows-msvc",
+    "tauri:build:linux-x64": "tauri build --target x86_64-unknown-linux-gnu",
+    "tauri:build:linux-arm64": "tauri build --target aarch64-unknown-linux-gnu",
+    "tauri:build:linux-armv7": "tauri build --target armv7-unknown-linux-gnueabihf"
   },
   "dependencies": {
     "vue": "^3.5.13"

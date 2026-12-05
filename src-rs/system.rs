@@ -3,12 +3,12 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn state_file_path() -> PathBuf {
-    let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("/tmp"));
+    let base = dirs::config_dir().unwrap_or_else(std::env::temp_dir);
     base.join("valonsy").join("state.json")
 }
 
 fn legacy_state_file_path() -> PathBuf {
-    let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("/tmp"));
+    let base = dirs::config_dir().unwrap_or_else(std::env::temp_dir);
     base.join("gh-desktop-linux").join("state.json")
 }
 
@@ -51,23 +51,49 @@ pub async fn save_app_state(state: PersistedAppState) -> Result<(), String> {
 
 #[tauri::command]
 pub fn get_default_repos_dir() -> String {
-    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/tmp"));
+    let home = dirs::home_dir().unwrap_or_else(std::env::temp_dir);
     home.join("Documents").join("GitHub").to_string_lossy().to_string()
 }
 
 fn command_exists(cmd: &str) -> bool {
-    use std::os::unix::fs::PermissionsExt;
     let Some(paths) = std::env::var_os("PATH") else {
         return false;
     };
-    for dir in std::env::split_paths(&paths) {
-        let candidate = dir.join(cmd);
-        if let Ok(meta) = std::fs::metadata(&candidate) {
-            if meta.is_file() && (meta.permissions().mode() & 0o111 != 0) {
-                return true;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for dir in std::env::split_paths(&paths) {
+            let candidate = dir.join(cmd);
+            if let Ok(meta) = std::fs::metadata(&candidate) {
+                if meta.is_file() && (meta.permissions().mode() & 0o111 != 0) {
+                    return true;
+                }
             }
         }
+        return false;
     }
+    #[cfg(windows)]
+    {
+        let pathext = std::env::var("PATHEXT").unwrap_or_else(|_| ".EXE;.CMD;.BAT;.COM".to_string());
+        let exts: Vec<String> = pathext
+            .split(';')
+            .map(|e| e.trim().to_string())
+            .filter(|e| !e.is_empty())
+            .collect();
+        for dir in std::env::split_paths(&paths) {
+            let direct = dir.join(cmd);
+            if direct.is_file() {
+                return true;
+            }
+            for ext in &exts {
+                if dir.join(format!("{cmd}{ext}")).is_file() {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    #[allow(unreachable_code)]
     false
 }
 
@@ -79,6 +105,17 @@ pub async fn detect_available_editors() -> Vec<ToolOption> {
 }
 
 fn detect_available_editors_sync() -> Vec<ToolOption> {
+    #[cfg(target_os = "windows")]
+    let candidates = [
+        ("code", "Visual Studio Code", "code"),
+        ("cursor", "Cursor", "cursor"),
+        ("zed", "Zed", "zed"),
+        ("codium", "VSCodium", "codium"),
+        ("subl", "Sublime Text", "subl"),
+        ("notepad++", "Notepad++", "notepad++"),
+        ("notepad", "Notepad", "notepad"),
+    ];
+    #[cfg(not(target_os = "windows"))]
     let candidates = [
         ("code", "Visual Studio Code", "code"),
         ("cursor", "Cursor", "cursor"),
@@ -100,6 +137,13 @@ fn detect_available_editors_sync() -> Vec<ToolOption> {
         })
         .collect();
     if found.is_empty() {
+        #[cfg(target_os = "windows")]
+        found.push(ToolOption {
+            id: "notepad".to_string(),
+            name: "Notepad".to_string(),
+            command: "notepad".to_string(),
+        });
+        #[cfg(not(target_os = "windows"))]
         found.push(ToolOption {
             id: "xdg-open".to_string(),
             name: "System Default Editor".to_string(),
@@ -117,6 +161,15 @@ pub async fn detect_available_shells() -> Vec<ToolOption> {
 }
 
 fn detect_available_shells_sync() -> Vec<ToolOption> {
+    #[cfg(target_os = "windows")]
+    let candidates = [
+        ("wt", "Windows Terminal", "wt"),
+        ("pwsh", "PowerShell 7", "pwsh"),
+        ("powershell", "Windows PowerShell", "powershell"),
+        ("cmd", "Command Prompt", "cmd"),
+        ("bash", "Git Bash", "bash"),
+    ];
+    #[cfg(not(target_os = "windows"))]
     let candidates = [
         ("kitty", "Kitty", "kitty"),
         ("alacritty", "Alacritty", "alacritty"),
@@ -137,6 +190,13 @@ fn detect_available_shells_sync() -> Vec<ToolOption> {
         })
         .collect();
     if found.is_empty() {
+        #[cfg(target_os = "windows")]
+        found.push(ToolOption {
+            id: "cmd".to_string(),
+            name: "Command Prompt".to_string(),
+            command: "cmd".to_string(),
+        });
+        #[cfg(not(target_os = "windows"))]
         found.push(ToolOption {
             id: "sh".to_string(),
             name: "Default Terminal".to_string(),
@@ -149,6 +209,17 @@ fn detect_available_shells_sync() -> Vec<ToolOption> {
 #[tauri::command]
 pub async fn open_external_url(url: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || {
+        #[cfg(target_os = "windows")]
+        Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .spawn()
+            .map_err(|e| format!("Failed to open URL: {e}"))?;
+        #[cfg(target_os = "macos")]
+        Command::new("open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| format!("Failed to open URL: {e}"))?;
+        #[cfg(all(unix, not(target_os = "macos")))]
         Command::new("xdg-open")
             .arg(&url)
             .spawn()
@@ -162,6 +233,17 @@ pub async fn open_external_url(url: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn open_in_file_manager(path: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || {
+        #[cfg(target_os = "windows")]
+        Command::new("explorer")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| format!("Failed to open Explorer: {e}"))?;
+        #[cfg(target_os = "macos")]
+        Command::new("open")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| format!("Failed to open Finder: {e}"))?;
+        #[cfg(all(unix, not(target_os = "macos")))]
         Command::new("xdg-open")
             .arg(&path)
             .spawn()
@@ -176,7 +258,13 @@ pub async fn open_in_file_manager(path: String) -> Result<(), String> {
 pub async fn open_in_editor(editor_cmd: String, path: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || {
         let cmd = if editor_cmd.trim().is_empty() {
-            "xdg-open"
+            if cfg!(target_os = "windows") {
+                "explorer"
+            } else if cfg!(target_os = "macos") {
+                "open"
+            } else {
+                "xdg-open"
+            }
         } else {
             editor_cmd.trim()
         };
@@ -193,12 +281,17 @@ pub async fn open_in_editor(editor_cmd: String, path: String) -> Result<(), Stri
 #[tauri::command]
 pub async fn open_in_terminal(shell_cmd: String, path: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || {
+        let fallback_shell = if cfg!(target_os = "windows") {
+            "cmd"
+        } else {
+            "xterm"
+        };
         let cmd = if shell_cmd.trim().is_empty() {
             detect_available_shells_sync()
                 .into_iter()
                 .next()
                 .map(|s| s.command)
-                .unwrap_or_else(|| "xterm".to_string())
+                .unwrap_or_else(|| fallback_shell.to_string())
         } else {
             shell_cmd.trim().to_string()
         };
@@ -211,6 +304,12 @@ pub async fn open_in_terminal(shell_cmd: String, path: String) -> Result<(), Str
             proc.arg("--working-directory").arg(&path);
         } else if cmd == "wezterm" {
             proc.arg("start").arg("--cwd").arg(&path);
+        } else if cmd == "wt" {
+            proc.arg("-d").arg(&path);
+        } else if cmd == "pwsh" || cmd == "powershell" {
+            proc.args(["-NoExit", "-Command", &format!("Set-Location -LiteralPath '{path}'")]);
+        } else if cmd == "cmd" {
+            proc.args(["/K", "cd", "/d", &path]);
         } else {
             proc.current_dir(&path);
         }
@@ -222,6 +321,23 @@ pub async fn open_in_terminal(shell_cmd: String, path: String) -> Result<(), Str
     .map_err(|e| e.to_string())?
 }
 
+#[cfg(target_os = "windows")]
+fn run_windows_powershell_dialog(script: &str) -> Option<String> {
+    if let Ok(out) = Command::new("powershell")
+        .args(["-NoProfile", "-STA", "-Command", script])
+        .output()
+    {
+        if out.status.success() {
+            let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if !p.is_empty() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(target_os = "windows"))]
 fn run_dialog_sync(zenity_args: Vec<String>, kdialog_args: Vec<String>) -> Option<String> {
     if command_exists("zenity") {
         if let Ok(out) = Command::new("zenity").args(&zenity_args).output() {
@@ -250,6 +366,14 @@ fn run_dialog_sync(zenity_args: Vec<String>, kdialog_args: Vec<String>) -> Optio
 pub async fn pick_folder_dialog(title: Option<String>) -> Option<String> {
     tokio::task::spawn_blocking(move || {
         let heading = title.unwrap_or_else(|| "Select Folder".to_string());
+        #[cfg(target_os = "windows")]
+        {
+            let esc = heading.replace('\'', "''");
+            return run_windows_powershell_dialog(&format!(
+                "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '{esc}'; if ($d.ShowDialog() -eq 'OK') {{ Write-Output $d.SelectedPath }}"
+            ));
+        }
+        #[cfg(not(target_os = "windows"))]
         run_dialog_sync(
             vec![
                 "--file-selection".into(),
@@ -267,17 +391,28 @@ pub async fn pick_folder_dialog(title: Option<String>) -> Option<String> {
 pub async fn pick_file_dialog(title: Option<String>, filter_pattern: Option<String>) -> Option<String> {
     tokio::task::spawn_blocking(move || {
         let heading = title.unwrap_or_else(|| "Select File".to_string());
-        let mut z_args = vec!["--file-selection".into(), format!("--title={heading}")];
-        if let Some(ref pat) = filter_pattern {
-            if !pat.trim().is_empty() {
-                z_args.push(format!("--file-filter={pat}"));
-            }
+        #[cfg(target_os = "windows")]
+        {
+            let esc = heading.replace('\'', "''");
+            let _ = filter_pattern;
+            return run_windows_powershell_dialog(&format!(
+                "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = '{esc}'; if ($d.ShowDialog() -eq 'OK') {{ Write-Output $d.FileName }}"
+            ));
         }
-        let k_filter = filter_pattern.unwrap_or_else(|| "*".to_string());
-        run_dialog_sync(
-            z_args,
-            vec!["--getopenfilename".into(), ".".into(), k_filter, "--title".into(), heading],
-        )
+        #[cfg(not(target_os = "windows"))]
+        {
+            let mut z_args = vec!["--file-selection".into(), format!("--title={heading}")];
+            if let Some(ref pat) = filter_pattern {
+                if !pat.trim().is_empty() {
+                    z_args.push(format!("--file-filter={pat}"));
+                }
+            }
+            let k_filter = filter_pattern.unwrap_or_else(|| "*".to_string());
+            run_dialog_sync(
+                z_args,
+                vec!["--getopenfilename".into(), ".".into(), k_filter, "--title".into(), heading],
+            )
+        }
     })
     .await
     .unwrap_or(None)
@@ -288,6 +423,15 @@ pub async fn save_file_dialog(title: Option<String>, default_name: Option<String
     tokio::task::spawn_blocking(move || {
         let heading = title.unwrap_or_else(|| "Save File".to_string());
         let name = default_name.unwrap_or_else(|| "output".to_string());
+        #[cfg(target_os = "windows")]
+        {
+            let esc = heading.replace('\'', "''");
+            let esc_name = name.replace('\'', "''");
+            return run_windows_powershell_dialog(&format!(
+                "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.SaveFileDialog; $d.Title = '{esc}'; $d.FileName = '{esc_name}'; if ($d.ShowDialog() -eq 'OK') {{ Write-Output $d.FileName }}"
+            ));
+        }
+        #[cfg(not(target_os = "windows"))]
         run_dialog_sync(
             vec![
                 "--file-selection".into(),
@@ -419,12 +563,15 @@ pub async fn generate_ssh_key(
 }
 
 fn read_ssh_agent_status_sync() -> SshAgentStatus {
-    let sock = std::env::var("SSH_AUTH_SOCK").unwrap_or_default();
-    if sock.trim().is_empty() {
-        return SshAgentStatus {
-            running: false,
-            loaded_keys: Vec::new(),
-        };
+    #[cfg(not(target_os = "windows"))]
+    {
+        let sock = std::env::var("SSH_AUTH_SOCK").unwrap_or_default();
+        if sock.trim().is_empty() {
+            return SshAgentStatus {
+                running: false,
+                loaded_keys: Vec::new(),
+            };
+        }
     }
     match Command::new("ssh-add").arg("-l").output() {
         Ok(out) => {
@@ -511,6 +658,18 @@ pub async fn apply_network_settings(
             ssl_verify,
         };
         crate::process_log::set_network_config(cfg.clone());
+
+        // Enforce process-proxy.exe (0x140003280) port bounds (1..=65535) when proxy port is provided
+        if cfg.proxy_mode != "none" && cfg.proxy_mode != "system" && !cfg.proxy_port.trim().is_empty() {
+            let parsed_port = cfg.proxy_port.trim().parse::<u32>().unwrap_or(0);
+            if parsed_port == 0 || parsed_port > 0xffff {
+                return Err("Proxy port must be between 1 and 65535.".to_string());
+            }
+        }
+        let _ = (
+            crate::git::PROCESS_PROXY_HANDSHAKE_BYTES,
+            crate::git::PROCESS_PROXY_MAX_TOKEN_BYTES,
+        );
 
         if cfg.proxy_mode != "none" && cfg.proxy_mode != "system" {
             if let Some(mut url) = crate::process_log::build_proxy_url(&cfg) {

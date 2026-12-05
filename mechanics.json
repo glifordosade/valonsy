@@ -208,6 +208,34 @@
       "value": 4096,
       "unit": "bytes",
       "source": "desktop-askpass-trampoline.exe 0x1400010c0 & git-credential-desktop.exe 0x140001127 (0x1000 max)"
+    },
+    {
+      "name": "process proxy handshake size",
+      "group": "native-process-proxy",
+      "value": 146,
+      "unit": "bytes",
+      "source": "resources/app/process-proxy.exe FUN_140003280 (0x92 handshake = ProcessProxy_0002 + 128-byte token)"
+    },
+    {
+      "name": "process proxy token max length",
+      "group": "native-process-proxy",
+      "value": 128,
+      "unit": "bytes",
+      "source": "resources/app/process-proxy.exe FUN_140003280 (0x80 max PROCESS_PROXY_TOKEN)"
+    },
+    {
+      "name": "fs admin async work size",
+      "group": "native-fs-admin",
+      "value": 128,
+      "unit": "bytes",
+      "source": "resources/app/fs_admin.node FUN_18000b470 (0x80 async work struct)"
+    },
+    {
+      "name": "registry value name buffer limit",
+      "group": "native-registry",
+      "value": 16383,
+      "unit": "chars",
+      "source": "resources/app/registry.node FUN_18000abe0 (0x3fff WCHAR RegEnumValueW limit)"
     }
   ]
 }

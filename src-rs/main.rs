@@ -9,7 +9,9 @@ mod process_log;
 mod screenshot;
 mod system;
 
-use screenshot::{trigger_screenshot_capture, ScreenshotState};
+#[cfg(target_os = "linux")]
+use screenshot::trigger_screenshot_capture;
+use screenshot::ScreenshotState;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -197,10 +199,10 @@ fn main() {
                 let _ = win.set_focusable(false);
             }
 
+            #[cfg(target_os = "linux")]
             if let Some(out_path) = screenshot_path.clone() {
                 let handle = app.handle().clone();
                 let state = screenshot_state.clone();
-                #[cfg(target_os = "linux")]
                 glib::timeout_add_local_once(Duration::from_millis(2600), move || {
                     let mut done = state.captured.lock().unwrap();
                     if !*done {
@@ -209,6 +211,8 @@ fn main() {
                     }
                 });
             }
+            #[cfg(not(target_os = "linux"))]
+            let _ = (&screenshot_path, &screenshot_state);
 
             Ok(())
         })
