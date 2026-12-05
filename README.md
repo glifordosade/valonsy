@@ -1,32 +1,79 @@
-# Valonsy (Personal Exploration)
+# Valonsy (v1.0.0)
 
-> **Personal Project Notice:** This repository is a **personal exploration project** built to experiment with bringing a GitHub Desktop-style workflow natively to Linux using **Tauri v2**, **Vue 3**, **TypeScript**, and **Rust**. It is **not** an official GitHub product and is not affiliated with, endorsed by, or maintained by GitHub, Inc.
+> **Personal Exploration Notice:** Valonsy is a native Linux Git & Mercurial desktop client built with **Tauri v2**, **Vue 3**, **TypeScript**, and **Rust**. It combines a fast GitHub Desktop workflow with Sourcetree-grade power tools in a single lightweight WebKitGTK + Rust binary — without Electron. It is not affiliated with or endorsed by GitHub, Inc. or Atlassian.
+
+---
 
 ## Overview
 
-Valonsy is a desktop Git client that recreates the core Git and GitHub Desktop experience natively for Linux without requiring Electron. It runs a lightweight Rust backend (invoking system `git` and the GitHub REST API) paired with a Vue 3 + TypeScript frontend rendered via WebKitGTK.
+Valonsy provides a fast, keyboard-friendly desktop interface over system `git` (and optional `hg` / `git-lfs` / `ssh-add` CLIs) together with native REST integrations for **GitHub.com**, **GitHub Enterprise**, **Bitbucket Cloud**, **GitLab** (Cloud & Self-Hosted), and **Azure DevOps**. All preferences, credentials, bookmark folders, and open tabs are stored locally per user without bundling secrets into compiled artifacts.
 
-### Highlights & Features
+---
 
-- **Authentication & Setup Flow:**
-  - Sign in to **GitHub.com** via Personal Access Token (`repo`, `user`, `workflow` scopes).
-  - Sign in to **GitHub Enterprise** using your HTTPS server address.
-  - Skip sign-in to use local Git configuration (`user.name`, `user.email`, default branch).
-- **Repository & Branch Management:**
-  - Create new repositories, clone from URL or account list, add local repositories, or create a practice tutorial repository.
-  - Create, rename, delete, checkout, compare, merge, squash-and-merge, and rebase branches, plus view open Pull Requests.
-- **Changes, Diffs & History:**
-  - Stage/unstage individual files, discard changes, stash/pop/drop stashes, and amend or undo the most recent commit.
-  - Unified and side-by-side (split) diff views with whitespace toggling, customizable diff tab sizes, and automatic truncation guards for very large diffs.
-  - Commit history browser with search filtering, branch comparison, revert, cherry-pick, tag creation, and commit checkout.
-  - Landscape `4:3` commit description input with vertical scrolling and automatic line wrapping.
-- **Automatic Project Reload & Responsiveness:**
-  - Non-blocking asynchronous Rust backend keeps the UI responsive during network syncs, folder pickers, and large Git operations.
-  - Automatically refreshes repository changes, active file diffs, branch switches, and external commits on window focus and in the background.
-- **Linux Customization & Accessibility:**
-  - Light, Dark, and System themes with native dark/light form controls.
-  - **Interface Scale** percentage dropdown (`75%`–`200%`) in **Options → Appearance** (also reachable via **View → Interface size…** and `Ctrl+=` / `Ctrl+-` / `Ctrl+0`).
-  - Linux external editor and terminal auto-detection (VS Code, Cursor, Zed, VSCodium, Sublime, Kate, Neovim, Kitty, Alacritty, WezTerm, Konsole, GNOME Terminal, etc.).
+## Features
+
+### 1. Daily Working Tree, Staging & Conflict Resolution
+- **Unified or Split File Views:** Switch instantly between a unified checked-file list and **Split View** (separate **Staged Files** and **Unstaged Files** panes with per-file `+ Stage` / `- Unstage`, `Stage All`, and `Unstage All` controls).
+- **Flat or Tree View:** Toggle between a flat path list and a collapsible hierarchical **Tree View** sorted by folder and file.
+- **Line-by-Line & Hunk Staging:** Inspect diffs in **Unified** or **Side-by-Side Split** view and click **Stage Hunk**, **Unstage Hunk**, or **Discard Hunk** directly on any hunk header.
+- **Quick Conflict Resolution:** When merge/rebase conflicts occur, resolve files in one click using **Resolve using Mine (Ours)**, **Resolve using Theirs**, **Mark Resolved**, or launch an **External Merge** tool, plus **Continue** / **Abort** banners.
+- **External Diff & Merge Tools:** Launch **Ext Diff** or **External Merge** using an auto-detected tool (`meld`, `kdiff3`, VS Code, etc.) or configure custom executables in **Options → Integrations**.
+- **Flexible Commit & Stash Controls:** Amend last commit, add **Sign-off** (`-s`), bypass hooks (`--no-verify`), add co-authors, undo last commit, stash all changes, inspect individual stashed file diffs, pop/restore, or discard stashes.
+
+### 2. Visual Branch & Commit Graph & History Tools
+- **Continuous Branch & Commit Graph:** Topological (`--topo-order`) multi-lane SVG commit graph connecting branches, merges, forks, and tag/branch ref pills cleanly without breaks between rows, with a one-click **All** toggle (`--all`) to inspect all branches together.
+- **Advanced History Search & Comparison:** Filter commits by message, author, file path, date range (`Since` / `Until`), or compare commits **Ahead of** another branch.
+- **File Log & Blame / Annotate:** Open per-file commit history with side-by-side diffs or inspect line-by-line Git blame annotations for any file or revision.
+- **Commit Actions:** Right-click or open the `⋯` menu on any commit to **Reset branch** (`--soft`, `--mixed`, `--hard`), start **Interactive Rebase**, **Revert**, **Cherry-pick**, **Create Patch**, **Export Archive**, **Create branch**, **Create tag**, **Checkout**, or **Copy SHA**.
+
+### 3. Branching, Git Flow, Rebase & Repository Operations
+- **Git Flow Workflow:** Initialize repository Git Flow config (master/main, develop, `feature/`, `release/`, `hotfix/`, and version tag prefixes) and start or finish **Feature**, **Release**, and **Hotfix** branches from **Branch → Git Flow…**.
+- **Interactive Rebase:** Reorder commits (`↑` / `↓`) and assign per-commit actions (`pick`, `reword`, `edit`, `squash`, `fixup`, `drop`) with inline message editing.
+- **Branch Sync & Management:** Fetch, pull, push, publish branch/repo, create/rename/delete/checkout branches, **Merge**, **Squash & Merge**, and **Rebase**, plus view open **Pull Requests**.
+- **Git LFS, Submodules & Subtree:** Check Git LFS installation/initialization, track/untrack patterns, fetch/pull/push/prune LFS files; add/update/remove submodules; and add/pull/push `git subtree` prefixes.
+- **Patches & Repository Archives:** Export working changes, single commits, or commit ranges as `.patch` files; check (`--check --stat`) and apply patches (`apply`, `--3way`, `git am`); and export any branch/tag/commit as `.zip` or `.tar.gz`.
+
+### 4. Multi-Tab Workspace, Bookmarks, Multi-Remote & Mercurial (Hg)
+- **Multi-Tab Repository Strip:** Keep multiple repositories open as tabs along the top bar to switch instantly or close tabs with `×`.
+- **Bookmark Folders:** Create/delete bookmark folders (**File → Bookmark folders…** or **Folders…** in the repository switcher) and organize repositories into folder groups.
+- **Multi-Remote Manager:** View fetch/push URLs, add additional remotes (such as `upstream`), update remote URLs, fetch & prune individual remotes, or remove remotes via **Repository / Tools → Manage Remotes…**.
+- **Mercurial (Hg) Support:** Automatically recognizes `.hg` repositories alongside Git, supporting `hg` status, commit log, commit, pull, push, **Shelve / Unshelve / Delete**, **Graft**, and **Strip** changesets via **Tools → Mercurial…** when `hg` is installed on the system.
+
+### 5. Hosting Accounts, SSH, Network Proxy, Custom Actions & Process Logs
+- **Multi-Host Account Integrations:** Connect and clone/browse repositories from:
+  - **GitHub.com** & **GitHub Enterprise**
+  - **Bitbucket Cloud** (App Password / API Token)
+  - **GitLab** (GitLab.com or self-hosted URL with Personal Access Token)
+  - **Azure DevOps** (Organization URL + PAT)
+- **SSH Keys & SSH Agent Manager:** Inspect `~/.ssh/*.pub` keys, copy public keys to clipboard, generate new **Ed25519** or **RSA 4096** key pairs, inspect `SSH_AUTH_SOCK` agent status, and add private keys via `ssh-add` (**Tools → SSH Keys & Agent…**).
+- **Custom Actions:** Define reusable scripts and executables in **Options → Custom Actions** with placeholder expansion (`$REPO`, `$FILE`, `$SHA`, `$BRANCH`) and execute them from **Tools → Custom Actions…** with captured output.
+- **Network & Proxy Settings:** Configure Direct, Manual HTTP/HTTPS, or SOCKS5 proxies and SSL certificate verification in **Options → Network** (applied both to HTTP API requests and global Git proxy settings).
+- **Process Manager:** Monitor session commands (`git`, `hg`, `ssh-keygen`, `ssh-add`, `network`, custom scripts) with arguments, working directories, exit codes, and command output in **Tools → Process Manager…**.
+
+### 6. Themes, UI Design & Linux Customization
+- **Three UI Design Options (`Options → Appearance`):**
+  - **Classic** — traditional compact bordered workspace.
+  - **Modern Bento** *(Default)* — floating rounded cards, pill buttons, and balanced spacing.
+  - **Neo-Brutalism** — bold ink outlines and hard offset shadows with selectable **Rounded** or **Sharp (`Siku`)** corners and dark-mode contrast tuning.
+- **15 Color Presets with Instant Live Preview:** Changes apply immediately as you click — **Orchid & Citrus** (default with Modern Bento), **System**, **Light**, **Dark**, **Twilight** (`Deep Abyss`, `Ocean Slate`, `Nordic Mist`, `Plum Velvet`, `Indigo Dusk`, `Warm Parchment`, `Arctic Frost`), **Capture Studio** (`Coral Studio`, `Lime Ink`, `Orchid & Citrus`), and **VS Code** (`Tokyo Night`, `Dracula`).
+- **Interface Scaling & Spacing Controls:** Scale the entire UI (`50%`–`250%` / `Ctrl+=`, `Ctrl+-`, `Ctrl+0`) and adjust uniform **Section & Menu Gap** (`4px`–`24px`) across panels, toolbars, and dialogs. Pressing **Save** in Options applies settings without closing the window.
+- **Linux Tool Auto-Detection:** Detects installed external editors (VS Code, Cursor, Zed, VSCodium, Sublime Text, Kate, Neovim, etc.) and terminal emulators (Kitty, Alacritty, WezTerm, Konsole, GNOME Terminal, xterm, etc.), plus supports custom executable commands.
+
+---
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl+N` / `Ctrl+O` / `Ctrl+Shift+O` | New / Add local / Clone repository |
+| `Ctrl+1` / `Ctrl+2` | Switch between Changes and History tabs |
+| `Ctrl+T` / `Ctrl+B` | Toggle Repository switcher / Branch & PR switcher |
+| `Ctrl+G` / `Ctrl+L` / `Ctrl+H` | Focus Commit Summary / Toggle filter / Toggle Stashed changes |
+| `Ctrl+P` / `Ctrl+Shift+P` / `Ctrl+Shift+T` | Push / Pull / Fetch |
+| `Ctrl+Shift+N` / `Ctrl+Shift+M` / `Ctrl+Shift+E` | New branch / Merge / Rebase |
+| `Ctrl+Shift+S` / `Ctrl+Shift+Backspace` | Stash all changes / Discard all changes |
+| `Ctrl+\`` / `Ctrl+Shift+A` / `Ctrl+Shift+F` | Open in terminal / external editor / File Manager |
+| `Ctrl+=` / `Ctrl+-` / `Ctrl+0` / `Ctrl+,` | Zoom In / Zoom Out / Reset Zoom / Open Options |
 
 ---
 
@@ -36,46 +83,38 @@ Pre-built Linux packages are generated under `target/release/bundle/` in four fo
 
 | Format | Target Distributions | Generated Bundle |
 |---|---|---|
-| **AppImage** | Universal Linux (x86_64) | `Valonsy_3.7.1_amd64.AppImage` |
-| **Debian (`.deb`)** | Debian, Ubuntu, Linux Mint, Pop!_OS | `Valonsy_3.7.1_amd64.deb` |
-| **RPM (`.rpm`)** | Fedora, RHEL, openSUSE, CentOS | `Valonsy-3.7.1-1.x86_64.rpm` |
-| **Arch (`pacman`)** | Arch Linux, Manjaro, EndeavourOS | `PKGBUILD` + `Valonsy_3.7.1_x86_64.tar.gz` |
+| **AppImage** | Universal Linux (`x86_64`) | `Valonsy_1.0.0_amd64.AppImage` |
+| **Debian (`.deb`)** | Debian, Ubuntu, Linux Mint, Pop!_OS | `Valonsy_1.0.0_amd64.deb` |
+| **RPM (`.rpm`)** | Fedora, RHEL, openSUSE, CentOS | `Valonsy-1.0.0-1.x86_64.rpm` |
+| **Arch (`pacman`)** | Arch Linux, Manjaro, EndeavourOS | `PKGBUILD` + `Valonsy_1.0.0_x86_64.tar.gz` |
 
 ### 1. AppImage (Portable, No Installation Required)
 
-Make the `.AppImage` file executable and run it directly:
-
 ```bash
-chmod +x "Valonsy_3.7.1_amd64.AppImage"
-./"Valonsy_3.7.1_amd64.AppImage"
+chmod +x "Valonsy_1.0.0_amd64.AppImage"
+./"Valonsy_1.0.0_amd64.AppImage"
 ```
 
 ### 2. Debian / Ubuntu (`.deb`)
 
-Install the `.deb` package with `apt` (recommended so dependencies are resolved automatically):
-
 ```bash
-sudo apt install "./Valonsy_3.7.1_amd64.deb"
+sudo apt install "./Valonsy_1.0.0_amd64.deb"
 ```
 
 Or using `dpkg`:
 
 ```bash
-sudo dpkg -i "Valonsy_3.7.1_amd64.deb"
+sudo dpkg -i "Valonsy_1.0.0_amd64.deb"
 sudo apt-get install -f
 ```
 
 ### 3. Fedora / RHEL (`.rpm`)
 
-Install the `.rpm` package using `dnf`:
-
 ```bash
-sudo dnf install "./Valonsy-3.7.1-1.x86_64.rpm"
+sudo dnf install "./Valonsy-1.0.0-1.x86_64.rpm"
 ```
 
 ### 4. Arch Linux (`pacman` / `PKGBUILD`)
-
-Build and install the local Arch package from the generated `pacman` bundle directory:
 
 ```bash
 cd target/release/bundle/pacman
@@ -86,13 +125,13 @@ makepkg -si
 
 ## Configuration & Local Data Storage
 
-All user accounts, access tokens, repository lists, and preferences are stored **locally per Linux user** at:
+All accounts, tokens, repositories, open tabs, bookmark folders, and preferences are stored **locally per Linux user** at:
 
 ```text
 ~/.config/valonsy/state.json
 ```
 
-Credentials and personal data are **never** baked into compiled binaries or installer packages. Installing a built package on another machine starts from a clean welcome screen.
+Credentials are never baked into compiled binaries or installer packages. Installing a package on another machine starts from a clean welcome screen.
 
 ---
 
@@ -100,12 +139,10 @@ Credentials and personal data are **never** baked into compiled binaries or inst
 
 ### Prerequisites
 
-Make sure the following tools and system libraries are installed on your Linux system:
-
 - **Node.js** (18+) & **npm**
 - **Rust** toolchain (`rustc` / `cargo`)
-- **Git**
-- **WebKitGTK 4.1** & **GTK 3** development packages (plus `rpm-build` / `dpkg` / `libfuse2` if packaging all installer targets)
+- **Git** (and optional **Mercurial `hg`**, **Git LFS `git-lfs`**, **OpenSSH `ssh-keygen`/`ssh-add`** for extra workflows)
+- **WebKitGTK 4.1** & **GTK 3** development packages (plus `rpm-build` / `dpkg` / `libfuse2` when packaging all targets)
 
 ### Build Commands
 
@@ -115,7 +152,7 @@ Make sure the following tools and system libraries are installed on your Linux s
    npm install
    ```
 
-2. Build the Vue + TypeScript frontend (`dist/`):
+2. Typecheck and build the Vue + TypeScript frontend (`dist/`):
 
    ```bash
    npm run build
@@ -131,4 +168,4 @@ Make sure the following tools and system libraries are installed on your Linux s
 
 ## Disclaimer
 
-This codebase exists purely as a **personal exploration and learning project** for running a GitHub Desktop-style Git client natively on Linux. Use at your own discretion; trademarks and service names belong to their respective owners.
+This codebase is a **personal exploration and learning project** providing a native Linux desktop Git and Mercurial workflow built with Tauri v2, Vue 3, TypeScript, and Rust. Use at your own discretion; all trademarks and service names belong to their respective owners.

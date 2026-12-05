@@ -3,6 +3,8 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import OcticonIcon from './OcticonIcon.vue'
 import { getInitials } from '../utils/format'
+import { COLOR_THEMES, UI_STYLE_OPTIONS, type ColorThemePreset } from '../utils/themes'
+import { ZOOM_SCALE_STEPS } from '../composables/useAppState'
 import type {
   Account,
   GlobalGitConfig,
@@ -10,6 +12,21 @@ import type {
   PreferencesTabKey,
   ToolOption,
 } from '../types/desktop'
+
+const colorThemeGroups = computed(() => {
+  const order: Array<ColorThemePreset['group']> = [
+    'Standard',
+    'Twilight',
+    'Capture Studio',
+    'VS Code',
+  ]
+  return order
+    .map((group) => ({
+      group,
+      themes: COLOR_THEMES.filter((item) => item.group === group),
+    }))
+    .filter((entry) => entry.themes.length > 0)
+})
 
 const props = defineProps<{
   initialTab: PreferencesTabKey
@@ -26,18 +43,30 @@ const emit = defineEmits<{
   saveGitConfig: [name: string, email: string, defaultBranch: string]
   dotComSignIn: []
   enterpriseSignIn: []
+  hostSignIn: [provider: 'bitbucket' | 'gitlab' | 'azure-devops']
   logoutAccount: [accountId: string]
 }>()
 
 const activeTab = shallowRef<PreferencesTabKey>(props.initialTab)
-const draft = ref<PreferencesState>({ ...props.preferences })
+const draft = ref<PreferencesState>({
+  ...props.preferences,
+  customActions: [...(props.preferences.customActions ?? [])],
+})
+const proxyPassword = shallowRef('')
+const newActionName = shallowRef('')
+const newActionCommand = shallowRef('')
+const newActionArgs = shallowRef('')
+const newActionShowOutput = shallowRef(true)
 const gitName = shallowRef(props.globalGitConfig.userName)
 const gitEmail = shallowRef(props.globalGitConfig.userEmail)
 const gitDefaultBranch = shallowRef(props.globalGitConfig.defaultBranch || 'main')
 const saving = shallowRef(false)
 const errorMsg = shallowRef<string | null>(null)
+const saveNotice = shallowRef<string | null>(null)
+let saveNoticeTimer: number | null = null
 
-const baseScalePresets = [75, 80, 90, 100, 110, 125, 150, 175, 200]
+const baseScalePresets: number[] = [...ZOOM_SCALE_STEPS]
+const sectionGapPresets = [4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24]
 const interfaceScaleOptions = computed(() => {
   const current = Number(draft.value.interfaceScale) || 100
   if (baseScalePresets.includes(current)) {
@@ -53,20 +82,85 @@ watch(
   }
 )
 
+watch(
+  () => [
+    draft.value.theme,
+    draft.value.uiStyle,
+    draft.value.neoBrutalismCorners,
+    draft.value.interfaceScale,
+    draft.value.sectionGap,
+    draft.value.preferAbsoluteDates,
+    draft.value.tabSize,
+  ],
+  () => {
+    const p = props.preferences
+    const d = draft.value
+    if (
+      d.theme === p.theme &&
+      d.uiStyle === p.uiStyle &&
+      d.neoBrutalismCorners === p.neoBrutalismCorners &&
+      d.interfaceScale === p.interfaceScale &&
+      d.sectionGap === p.sectionGap &&
+      d.preferAbsoluteDates === p.preferAbsoluteDates &&
+      d.tabSize === p.tabSize
+    ) {
+      return
+    }
+    emit('savePreferences', {
+      theme: d.theme,
+      uiStyle: d.uiStyle,
+      neoBrutalismCorners: d.neoBrutalismCorners,
+      interfaceScale: d.interfaceScale,
+      sectionGap: d.sectionGap,
+      preferAbsoluteDates: d.preferAbsoluteDates,
+      tabSize: d.tabSize,
+    })
+  }
+)
+
 const tabs: Array<{ key: PreferencesTabKey; label: string; icon: string }> = [
   { key: 'accounts', label: 'Accounts', icon: 'person' },
   { key: 'integrations', label: 'Integrations', icon: 'code' },
   { key: 'copilot', label: 'Copilot', icon: 'mortar-board' },
   { key: 'git', label: 'Git', icon: 'git-commit' },
   { key: 'appearance', label: 'Appearance', icon: 'gear' },
+  { key: 'network', label: 'Network', icon: 'globe' },
+  { key: 'custom-actions', label: 'Custom Actions', icon: 'zap' },
   { key: 'notifications', label: 'Notifications', icon: 'bell' },
   { key: 'prompts', label: 'Prompts', icon: 'alert' },
   { key: 'advanced', label: 'Advanced', icon: 'terminal' },
   { key: 'accessibility', label: 'Accessibility', icon: 'check' },
 ]
 
-const dotComAccounts = computed(() => props.accounts.filter(a => !a.isEnterprise))
-const enterpriseAccounts = computed(() => props.accounts.filter(a => a.isEnterprise))
+const dotComAccounts = computed(() => props.accounts.filter(a => (a.provider || 'github') === 'github' && !a.isEnterprise))
+const enterpriseAccounts = computed(() => props.accounts.filter(a => (a.provider === 'github-enterprise') || a.isEnterprise))
+const bitbucketAccounts = computed(() => props.accounts.filter(a => a.provider === 'bitbucket'))
+const gitlabAccounts = computed(() => props.accounts.filter(a => a.provider === 'gitlab'))
+const azureAccounts = computed(() => props.accounts.filter(a => a.provider === 'azure-devops'))
+
+function addCustomAction() {
+  const name = newActionName.value.trim()
+  const command = newActionCommand.value.trim()
+  if (!name || !command) return
+  draft.value.customActions = [
+    ...(draft.value.customActions ?? []),
+    {
+      id: `ca-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      command,
+      args: newActionArgs.value.trim(),
+      showOutput: newActionShowOutput.value,
+    },
+  ]
+  newActionName.value = ''
+  newActionCommand.value = ''
+  newActionArgs.value = ''
+  newActionShowOutput.value = true
+}
+
+function removeCustomAction(id: string) {
+  draft.value.customActions = (draft.value.customActions ?? []).filter(a => a.id !== id)
+}
 
 async function pickCustomPath(target: 'editor' | 'shell') {
   const chosen = await invoke<string | null>('pick_folder_dialog', {
@@ -78,13 +172,26 @@ async function pickCustomPath(target: 'editor' | 'shell') {
   }
 }
 
-async function saveAndClose() {
+async function saveSettings() {
   saving.value = true
   errorMsg.value = null
+  saveNotice.value = null
   try {
+    await invoke('apply_network_settings', {
+      proxyMode: draft.value.proxyMode || 'none',
+      proxyHost: draft.value.proxyHost || '',
+      proxyPort: draft.value.proxyPort || '',
+      proxyUsername: draft.value.proxyUsername || '',
+      proxyPassword: proxyPassword.value || null,
+      sslVerify: draft.value.sslVerify !== false,
+    })
     emit('savePreferences', { ...draft.value })
     emit('saveGitConfig', gitName.value, gitEmail.value, gitDefaultBranch.value)
-    emit('close')
+    saveNotice.value = 'Settings saved'
+    if (saveNoticeTimer !== null) window.clearTimeout(saveNoticeTimer)
+    saveNoticeTimer = window.setTimeout(() => {
+      saveNotice.value = null
+    }, 2400)
   } catch (e) {
     errorMsg.value = String(e)
   } finally {
@@ -173,6 +280,69 @@ async function saveAndClose() {
                 Add GitHub Enterprise account
               </button>
             </div>
+
+            <h3 class="section-spacer">Bitbucket Cloud</h3>
+            <div v-if="bitbucketAccounts.length === 0" class="cta-box">
+              <p>Connect your Bitbucket Cloud account with an App Password or token.</p>
+              <button type="button" class="gh-btn gh-btn-primary" @click="emit('hostSignIn', 'bitbucket')">
+                Connect Bitbucket
+              </button>
+            </div>
+            <div v-else class="accounts-list">
+              <div v-for="acc in bitbucketAccounts" :key="acc.id" class="account-row">
+                <div class="acc-left">
+                  <div class="acc-avatar">{{ getInitials(acc.name || acc.login) }}</div>
+                  <div>
+                    <div class="acc-name">{{ acc.name }}</div>
+                    <div class="acc-login">@{{ acc.login }} · Bitbucket</div>
+                  </div>
+                </div>
+                <button type="button" class="gh-btn" @click="emit('logoutAccount', acc.id)">Sign out</button>
+              </div>
+              <button type="button" class="gh-btn" @click="emit('hostSignIn', 'bitbucket')">Add Bitbucket account</button>
+            </div>
+
+            <h3 class="section-spacer">GitLab (Cloud / Self-Hosted)</h3>
+            <div v-if="gitlabAccounts.length === 0" class="cta-box">
+              <p>Connect GitLab.com or your self-hosted GitLab server using a Personal Access Token.</p>
+              <button type="button" class="gh-btn gh-btn-primary" @click="emit('hostSignIn', 'gitlab')">
+                Connect GitLab
+              </button>
+            </div>
+            <div v-else class="accounts-list">
+              <div v-for="acc in gitlabAccounts" :key="acc.id" class="account-row">
+                <div class="acc-left">
+                  <div class="acc-avatar">{{ getInitials(acc.name || acc.login) }}</div>
+                  <div>
+                    <div class="acc-name">{{ acc.name }} ({{ acc.htmlUrl }})</div>
+                    <div class="acc-login">@{{ acc.login }} · GitLab</div>
+                  </div>
+                </div>
+                <button type="button" class="gh-btn" @click="emit('logoutAccount', acc.id)">Sign out</button>
+              </div>
+              <button type="button" class="gh-btn" @click="emit('hostSignIn', 'gitlab')">Add GitLab account</button>
+            </div>
+
+            <h3 class="section-spacer">Azure DevOps</h3>
+            <div v-if="azureAccounts.length === 0" class="cta-box">
+              <p>Connect your Azure DevOps organization with a Personal Access Token.</p>
+              <button type="button" class="gh-btn gh-btn-primary" @click="emit('hostSignIn', 'azure-devops')">
+                Connect Azure DevOps
+              </button>
+            </div>
+            <div v-else class="accounts-list">
+              <div v-for="acc in azureAccounts" :key="acc.id" class="account-row">
+                <div class="acc-left">
+                  <div class="acc-avatar">{{ getInitials(acc.name || acc.login) }}</div>
+                  <div>
+                    <div class="acc-name">{{ acc.name }}</div>
+                    <div class="acc-login">{{ acc.htmlUrl }}</div>
+                  </div>
+                </div>
+                <button type="button" class="gh-btn" @click="emit('logoutAccount', acc.id)">Sign out</button>
+              </div>
+              <button type="button" class="gh-btn" @click="emit('hostSignIn', 'azure-devops')">Add Azure DevOps account</button>
+            </div>
           </div>
 
           <!-- Integrations Tab -->
@@ -212,6 +382,16 @@ async function saveAndClose() {
             <label class="checkbox-row">
               <input v-model="draft.useCustomShell" type="checkbox" />
               <span>Use custom shell command</span>
+            </label>
+
+            <h3 class="section-spacer">External Diff &amp; Merge Tools</h3>
+            <label class="form-field">
+              <span>External Diff Tool (blank = Auto-detect meld / kdiff3 / code)</span>
+              <input v-model="draft.externalDiffTool" type="text" class="gh-input" placeholder="meld, kdiff3, code --diff, opendiff..." />
+            </label>
+            <label class="form-field">
+              <span>External Merge Tool (blank = Auto-detect git mergetool / meld / kdiff3)</span>
+              <input v-model="draft.externalMergeTool" type="text" class="gh-input" placeholder="meld, kdiff3, code --wait..." />
             </label>
           </div>
 
@@ -254,32 +434,114 @@ async function saveAndClose() {
 
           <!-- Appearance Tab -->
           <div v-else-if="activeTab === 'appearance'" class="tab-panel">
-            <h3>Theme</h3>
-            <div class="theme-grid">
-              <label class="theme-card" :class="{ selected: draft.theme === 'light' }">
-                <input v-model="draft.theme" type="radio" value="light" />
-                <div class="swatch swatch-light">
-                  <div class="swatch-bar" />
-                  <div class="swatch-body" />
+            <h3>UI Design</h3>
+            <div class="style-grid">
+              <label
+                v-for="opt in UI_STYLE_OPTIONS"
+                :key="opt.id"
+                class="style-card"
+                :class="{ selected: draft.uiStyle === opt.id }"
+              >
+                <input v-model="draft.uiStyle" type="radio" :value="opt.id" />
+                <div class="style-mini" :class="`style-mini-${opt.id}`">
+                  <div class="mini-bar" />
+                  <div class="mini-cols">
+                    <div class="mini-side" />
+                    <div class="mini-main">
+                      <span class="mini-pill" />
+                      <span class="mini-block" />
+                    </div>
+                  </div>
                 </div>
-                <span>Light</span>
-              </label>
-              <label class="theme-card" :class="{ selected: draft.theme === 'dark' }">
-                <input v-model="draft.theme" type="radio" value="dark" />
-                <div class="swatch swatch-dark">
-                  <div class="swatch-bar" />
-                  <div class="swatch-body" />
+                <div class="style-meta">
+                  <strong>{{ opt.label }}</strong>
+                  <span>{{ opt.description }}</span>
                 </div>
-                <span>Dark</span>
               </label>
-              <label class="theme-card" :class="{ selected: draft.theme === 'system' }">
+            </div>
+
+            <div
+              class="brutal-corners-panel"
+              :class="{ disabled: draft.uiStyle !== 'neo-brutalism' }"
+            >
+              <div class="brutal-corners-header">
+                <strong>Neo-Brutalism Section Corners</strong>
+                <span class="muted-note">
+                  {{
+                    draft.uiStyle === 'neo-brutalism'
+                      ? 'Choose rounded or sharp (siku) corners for sections'
+                      : 'Select Neo-Brutalism above to enable this option'
+                  }}
+                </span>
+              </div>
+              <div class="brutal-check-group" role="group" aria-label="Neo-Brutalism section corners">
+                <button
+                  type="button"
+                  class="brutal-check-btn"
+                  :class="{ checked: draft.neoBrutalismCorners !== 'sharp' }"
+                  :disabled="draft.uiStyle !== 'neo-brutalism'"
+                  @click="draft.neoBrutalismCorners = 'rounded'"
+                >
+                  <span class="check-indicator">
+                    <span v-if="draft.neoBrutalismCorners !== 'sharp'">✓</span>
+                  </span>
+                  <span>Rounded</span>
+                </button>
+                <button
+                  type="button"
+                  class="brutal-check-btn"
+                  :class="{ checked: draft.neoBrutalismCorners === 'sharp' }"
+                  :disabled="draft.uiStyle !== 'neo-brutalism'"
+                  @click="draft.neoBrutalismCorners = 'sharp'"
+                >
+                  <span class="check-indicator">
+                    <span v-if="draft.neoBrutalismCorners === 'sharp'">✓</span>
+                  </span>
+                  <span>Siku (Sharp)</span>
+                </button>
+              </div>
+            </div>
+
+            <h3 class="mt-16">Color Theme</h3>
+            <div class="theme-system-row">
+              <label class="palette-card system-card" :class="{ selected: draft.theme === 'system' }">
                 <input v-model="draft.theme" type="radio" value="system" />
-                <div class="swatch swatch-system">
-                  <div class="swatch-bar" />
-                  <div class="swatch-body" />
+                <div class="palette-dots">
+                  <span class="palette-dot" style="background-color: #ffffff" />
+                  <span class="palette-dot" style="background-color: #24292e" />
+                  <span class="palette-dot" style="background-color: #0366d6" />
                 </div>
-                <span>System</span>
+                <div class="palette-info">
+                  <span class="palette-name">System</span>
+                  <span class="palette-tone">Auto Light / Dark</span>
+                </div>
               </label>
+            </div>
+
+            <div v-for="section in colorThemeGroups" :key="section.group" class="theme-group">
+              <div class="theme-group-title">{{ section.group }}</div>
+              <div class="palette-grid">
+                <label
+                  v-for="preset in section.themes"
+                  :key="preset.id"
+                  class="palette-card"
+                  :class="{ selected: draft.theme === preset.id }"
+                >
+                  <input v-model="draft.theme" type="radio" :value="preset.id" />
+                  <div class="palette-dots">
+                    <span
+                      v-for="(swatchColor, idx) in preset.preview"
+                      :key="idx"
+                      class="palette-dot"
+                      :style="{ backgroundColor: swatchColor }"
+                    />
+                  </div>
+                  <div class="palette-info">
+                    <span class="palette-name">{{ preset.name }}</span>
+                    <span class="palette-tone">{{ preset.isDark ? 'Dark' : 'Light' }}</span>
+                  </div>
+                </label>
+              </div>
             </div>
 
             <h3 class="section-spacer">Interface Size</h3>
@@ -295,6 +557,32 @@ async function saveAndClose() {
               Resize the entire application interface by percentage. You can also use Ctrl+=, Ctrl+-, and Ctrl+0.
             </p>
 
+            <h3 class="section-spacer">Section &amp; Menu Gap</h3>
+            <div class="gap-control-row">
+              <label class="form-field gap-select-field">
+                <span>Gap size</span>
+                <select v-model.number="draft.sectionGap" class="gh-select" aria-label="Section gap">
+                  <option v-for="px in sectionGapPresets" :key="px" :value="px">
+                    {{ px === 12 ? '12px (default)' : `${px}px` }}
+                  </option>
+                </select>
+              </label>
+              <div class="gap-slider-wrap">
+                <input
+                  v-model.number="draft.sectionGap"
+                  type="range"
+                  min="4"
+                  max="24"
+                  step="2"
+                  aria-label="Adjust section gap slider"
+                />
+                <span class="gap-value-badge">{{ draft.sectionGap }}px</span>
+              </div>
+            </div>
+            <p class="muted-note">
+              Controls uniform spacing between panels, menus, sidebars, and setting sections.
+            </p>
+
             <h3 class="section-spacer">Formatting &amp; Diff</h3>
             <label class="checkbox-row">
               <input v-model="draft.preferAbsoluteDates" type="checkbox" />
@@ -308,6 +596,83 @@ async function saveAndClose() {
                 </option>
               </select>
             </label>
+          </div>
+
+          <!-- Network & Proxy Tab -->
+          <div v-else-if="activeTab === 'network'" class="tab-panel">
+            <h3>HTTP / SOCKS Proxy Settings</h3>
+            <label class="form-field">
+              <span>Proxy Mode</span>
+              <select v-model="draft.proxyMode" class="gh-select">
+                <option value="none">Direct connection (No proxy)</option>
+                <option value="http">Manual HTTP/HTTPS Proxy</option>
+                <option value="socks5">Manual SOCKS5 Proxy</option>
+              </select>
+            </label>
+            <div v-if="draft.proxyMode === 'http' || draft.proxyMode === 'socks5'" class="sub-box">
+              <label class="form-field">
+                <span>Proxy Host</span>
+                <input v-model="draft.proxyHost" type="text" class="gh-input" placeholder="127.0.0.1 or proxy.company.com" />
+              </label>
+              <label class="form-field">
+                <span>Proxy Port</span>
+                <input v-model="draft.proxyPort" type="text" class="gh-input" placeholder="8080" />
+              </label>
+              <label class="form-field">
+                <span>Proxy Username (optional)</span>
+                <input v-model="draft.proxyUsername" type="text" class="gh-input" />
+              </label>
+              <label class="form-field">
+                <span>Proxy Password (session only, applied to Git config)</span>
+                <input v-model="proxyPassword" type="password" class="gh-input" />
+              </label>
+            </div>
+            <h3 class="section-spacer">SSL / TLS Verification</h3>
+            <label class="checkbox-row">
+              <input v-model="draft.sslVerify" type="checkbox" />
+              <span>Verify SSL certificates (uncheck only for trusted self-signed corporate proxies)</span>
+            </label>
+          </div>
+
+          <!-- Custom Actions Tab -->
+          <div v-else-if="activeTab === 'custom-actions'" class="tab-panel">
+            <h3>Custom Actions</h3>
+            <p class="muted-note">
+              Define reusable scripts or commands. Available variables: <code>$REPO</code>, <code>$FILE</code>, <code>$SHA</code>, <code>$BRANCH</code>.
+            </p>
+            <div class="sub-box" style="margin-bottom: 12px">
+              <label class="form-field">
+                <span>Menu caption</span>
+                <input v-model="newActionName" type="text" class="gh-input" placeholder="e.g., Run Tests on Branch" />
+              </label>
+              <label class="form-field">
+                <span>Script / Executable</span>
+                <input v-model="newActionCommand" type="text" class="gh-input" placeholder="npm test --prefix $REPO" />
+              </label>
+              <label class="form-field">
+                <span>Parameters (optional)</span>
+                <input v-model="newActionArgs" type="text" class="gh-input" placeholder="$FILE $SHA" />
+              </label>
+              <label class="checkbox-row">
+                <input v-model="newActionShowOutput" type="checkbox" />
+                <span>Show command output after execution</span>
+              </label>
+              <div>
+                <button type="button" class="gh-btn gh-btn-primary" @click="addCustomAction">
+                  Add Custom Action
+                </button>
+              </div>
+            </div>
+            <div v-if="(draft.customActions ?? []).length === 0" class="muted-note">No custom actions configured yet.</div>
+            <div v-else class="accounts-list">
+              <div v-for="act in draft.customActions" :key="act.id" class="account-row">
+                <div>
+                  <div class="acc-name">{{ act.name }}</div>
+                  <div class="acc-login">{{ act.command }} {{ act.args }}</div>
+                </div>
+                <button type="button" class="gh-btn" @click="removeCustomAction(act.id)">Delete</button>
+              </div>
+            </div>
           </div>
 
           <!-- Notifications Tab -->
@@ -388,8 +753,9 @@ async function saveAndClose() {
       </div>
 
       <div class="modal-footer">
-        <button type="button" class="gh-btn" @click="emit('close')">Cancel</button>
-        <button type="button" class="gh-btn gh-btn-primary" :disabled="saving" @click="saveAndClose">
+        <span v-if="saveNotice" class="save-notice">{{ saveNotice }}</span>
+        <button type="button" class="gh-btn" @click="emit('close')">Close</button>
+        <button type="button" class="gh-btn gh-btn-primary" :disabled="saving" @click="saveSettings">
           Save
         </button>
       </div>
@@ -409,9 +775,9 @@ async function saveAndClose() {
 }
 
 .prefs-dialog {
-  width: 680px;
+  width: 740px;
   max-width: 94vw;
-  height: 520px;
+  height: 590px;
   max-height: 90vh;
   background-color: var(--box-background-color);
   border: 1px solid var(--box-border-color);
@@ -594,59 +960,333 @@ async function saveAndClose() {
   gap: 6px;
 }
 
-.theme-grid {
-  display: flex;
-  gap: 12px;
+.style-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
 }
 
-.theme-card {
-  flex: 1;
+.style-card {
+  position: relative;
   border: 1px solid var(--box-border-color);
-  border-radius: 6px;
+  border-radius: 8px;
   background-color: var(--box-alt-background-color);
   color: var(--text-color);
   padding: 10px;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 6px;
+  gap: 8px;
   cursor: pointer;
 }
 
-.theme-card.selected {
+.brutal-corners-panel {
+  border: 1px solid var(--box-border-color);
+  border-radius: 8px;
+  background-color: var(--box-alt-background-color);
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.brutal-corners-panel.disabled {
+  opacity: 0.55;
+}
+
+.brutal-corners-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.brutal-corners-header strong {
+  font-size: 12px;
+}
+
+.brutal-check-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.brutal-check-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border-radius: 6px;
+  border: 1px solid var(--box-border-color);
+  background-color: var(--box-background-color);
+  color: var(--text-color);
+  font-weight: 600;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.brutal-check-btn:disabled {
+  cursor: not-allowed;
+}
+
+.brutal-check-btn.checked {
+  border-color: var(--focus-color);
+  background-color: var(--box-selected-background-color);
+}
+
+.check-indicator {
+  width: 15px;
+  height: 15px;
+  border-radius: 3px;
+  border: 1.5px solid var(--text-secondary-color);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.brutal-check-btn.checked .check-indicator {
+  background-color: var(--button-background);
+  border-color: var(--button-background);
+  color: var(--button-text-color);
+}
+
+.style-card input,
+.palette-card input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.style-card.selected,
+.palette-card.selected {
   border-color: var(--focus-color);
   box-shadow: 0 0 0 1px var(--focus-color);
 }
 
-.swatch {
-  width: 100%;
-  height: 44px;
-  border-radius: 4px;
-  overflow: hidden;
+.style-mini {
+  height: 56px;
+  padding: 5px;
+  background-color: var(--canvas-background-color, var(--background-color));
   border: 1px solid var(--box-border-color);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.style-mini-modern {
+  border-radius: 10px;
+}
+
+.style-mini-neo-brutalism {
+  border-radius: 3px;
+  border: 2px solid var(--brutal-border-color, #111827);
+  box-shadow: 2px 2px 0 var(--brutal-shadow-color, #111827);
+}
+
+.mini-bar {
+  height: 9px;
+  background-color: var(--toolbar-background-color);
+  border-radius: 3px;
+}
+
+.style-mini-modern .mini-bar {
+  border-radius: 999px;
+}
+
+.style-mini-neo-brutalism .mini-bar {
+  border: 1.5px solid var(--brutal-border-color, #111827);
+  border-radius: 2px;
+}
+
+.mini-cols {
+  flex: 1;
+  display: flex;
+  gap: 4px;
+}
+
+.mini-side {
+  width: 28%;
+  background-color: var(--box-background-color);
+  border-radius: 3px;
+  border: 1px solid var(--box-border-color);
+}
+
+.style-mini-modern .mini-side {
+  border-radius: 7px;
+}
+
+.style-mini-neo-brutalism .mini-side {
+  border: 1.5px solid var(--brutal-border-color, #111827);
+  border-radius: 2px;
+}
+
+.mini-main {
+  flex: 1;
+  background-color: var(--box-background-color);
+  border-radius: 3px;
+  border: 1px solid var(--box-border-color);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.style-mini-modern .mini-main {
+  border-radius: 7px;
+}
+
+.style-mini-neo-brutalism .mini-main {
+  border: 1.5px solid var(--brutal-border-color, #111827);
+  border-radius: 2px;
+}
+
+.mini-pill {
+  width: 44%;
+  height: 7px;
+  background-color: var(--button-background);
+  border-radius: 3px;
+}
+
+.style-mini-modern .mini-pill {
+  border-radius: 999px;
+}
+
+.mini-block {
+  flex: 1;
+  background-color: var(--box-alt-background-color);
+  border-radius: 2px;
+}
+
+.style-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.style-meta strong {
+  font-size: 12px;
+}
+
+.style-meta span {
+  font-size: 11px;
+  color: var(--text-secondary-color);
+  line-height: 1.3;
+}
+
+.theme-system-row {
+  margin-bottom: 10px;
+}
+
+.theme-group {
+  margin-top: 10px;
+}
+
+.theme-group-title {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary-color);
+  margin-bottom: 6px;
+}
+
+.palette-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.palette-card {
+  position: relative;
+  border: 1px solid var(--box-border-color);
+  border-radius: 6px;
+  background-color: var(--box-alt-background-color);
+  color: var(--text-color);
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.palette-card.system-card {
+  max-width: calc(50% - 4px);
+}
+
+.palette-dots {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.palette-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+}
+
+.palette-info {
+  min-width: 0;
   display: flex;
   flex-direction: column;
 }
 
-.swatch-bar {
-  height: 12px;
-  background-color: #24292e;
+.palette-name {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.swatch-body {
+.palette-tone {
+  font-size: 10px;
+  color: var(--text-secondary-color);
+}
+
+.gap-control-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--section-gap, 12px);
+  flex-wrap: wrap;
+}
+
+.gap-select-field {
+  min-width: 170px;
+}
+
+.gap-slider-wrap {
   flex: 1;
+  min-width: 180px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 4px;
 }
 
-.swatch-light .swatch-body {
-  background-color: #ffffff;
+.gap-slider-wrap input[type='range'] {
+  flex: 1;
+  accent-color: var(--button-background);
 }
 
-.swatch-dark .swatch-body {
-  background-color: #1f2428;
+.gap-value-badge {
+  min-width: 38px;
+  text-align: right;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-color);
 }
 
-.swatch-system .swatch-body {
-  background: linear-gradient(90deg, #ffffff 50%, #1f2428 50%);
+.save-notice {
+  margin-right: auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-new);
 }
 
 .modal-footer {
@@ -654,6 +1294,7 @@ async function saveAndClose() {
   border-top: 1px solid var(--box-border-color);
   background-color: var(--box-alt-background-color);
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
 }

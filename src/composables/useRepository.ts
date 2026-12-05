@@ -30,6 +30,7 @@ export function useRepository() {
 
   const selectedChangedFiles = ref<string[]>([])
   const activeChangedFile = shallowRef<string | null>(null)
+  const activeDiffStaged = shallowRef(false)
   const checkedChangedFiles = ref<Record<string, boolean>>({})
   const changesFilterText = shallowRef('')
 
@@ -104,16 +105,41 @@ export function useRepository() {
     }
     lastError.value = null
     try {
-      const [repoStatus, branchList, commitList, stashList] = await Promise.all([
-        invoke<RepoStatus>('get_repo_status', { path: repo.path }),
-        invoke<BranchInfo[]>('list_branches', { path: repo.path }),
-        invoke<CommitInfo[]>('get_commit_history', {
-          path: repo.path,
-          limit: 120,
-          branchRef: compareBranch.value ? `${compareBranch.value}..HEAD` : null,
-        }),
-        invoke<StashInfo[]>('list_stashes', { path: repo.path }),
-      ])
+      let repoStatus: RepoStatus
+      let branchList: BranchInfo[]
+      let commitList: CommitInfo[]
+      let stashList: StashInfo[]
+      if (repo.vcs === 'hg') {
+        const [hgSt, hgCommits] = await Promise.all([
+          invoke<RepoStatus>('hg_get_status', { path: repo.path }),
+          invoke<CommitInfo[]>('hg_log', { path: repo.path, limit: 120 }),
+        ])
+        repoStatus = hgSt
+        branchList = [
+          {
+            name: hgSt.branch || 'default',
+            isRemote: false,
+            isCurrent: true,
+            upstream: null,
+            lastCommitSha: hgCommits[0]?.sha ?? '',
+            lastCommitTimestamp: hgCommits[0]?.timestamp ?? 0,
+            lastCommitAuthor: hgCommits[0]?.authorName ?? '',
+          },
+        ]
+        commitList = hgCommits
+        stashList = []
+      } else {
+        ;[repoStatus, branchList, commitList, stashList] = await Promise.all([
+          invoke<RepoStatus>('get_repo_status', { path: repo.path }),
+          invoke<BranchInfo[]>('list_branches', { path: repo.path }),
+          invoke<CommitInfo[]>('get_commit_history', {
+            path: repo.path,
+            limit: 120,
+            branchRef: compareBranch.value ? `${compareBranch.value}..HEAD` : null,
+          }),
+          invoke<StashInfo[]>('list_stashes', { path: repo.path }),
+        ])
+      }
 
       if (reqId !== refreshSeq) return
 
@@ -162,10 +188,17 @@ export function useRepository() {
       }
 
       if (activeTab.value === 'changes' && targetChangedFile) {
-        void loadChangedFileDiff(repo.path, targetChangedFile, ignoreWhitespace)
+        const useStaged =
+          activeDiffStaged.value && targetChangedFile.staged
+            ? true
+            : (targetChangedFile.staged && !targetChangedFile.unstaged)
+        activeDiffStaged.value = useStaged
+        void loadChangedFileDiff(repo.path, targetChangedFile, ignoreWhitespace, useStaged)
       } else if (activeTab.value === 'history' && targetCommitSha) {
         void selectCommit(repo.path, targetCommitSha, ignoreWhitespace)
       }
+
+      if (repo.vcs === 'hg') return
 
       void invoke<RepoWatchFingerprint>('check_repo_fingerprint', {
         path: repo.path,
@@ -242,7 +275,7 @@ export function useRepository() {
       } else if (fp.activeFileChanged && activePath) {
         const fileObj = status.value?.changes.find(c => c.path === activePath)
         if (fileObj) {
-          await loadChangedFileDiff(repo.path, fileObj, ignoreWhitespace)
+          await loadChangedFileDiff(repo.path, fileObj, ignoreWhitespace, activeDiffStaged.value)
         }
       }
       return Math.min(15000, Math.max(2500, (fp.elapsedMs || 0) * 10))
@@ -253,14 +286,20 @@ export function useRepository() {
     }
   }
 
-  async function loadChangedFileDiff(repoPath: string, file: ChangedFile, ignoreWhitespace: boolean) {
+  async function loadChangedFileDiff(
+    repoPath: string,
+    file: ChangedFile,
+    ignoreWhitespace: boolean,
+    preferStaged?: boolean
+  ) {
     const id = ++diffSeq
+    const stagedFlag = preferStaged !== undefined ? preferStaged : (file.staged && !file.unstaged)
     try {
       const diff = await invoke<FileDiff>('get_file_diff', {
         path: repoPath,
         filePath: file.path,
         status: file.status,
-        staged: file.staged && !file.unstaged,
+        staged: stagedFlag,
         ignoreWhitespace,
       })
       if (id === diffSeq) {
@@ -271,11 +310,18 @@ export function useRepository() {
     }
   }
 
-  async function selectChangedFile(repoPath: string, file: ChangedFile, ignoreWhitespace: boolean) {
+  async function selectChangedFile(
+    repoPath: string,
+    file: ChangedFile,
+    ignoreWhitespace: boolean,
+    preferStaged?: boolean
+  ) {
     showStashedChanges.value = false
     activeChangedFile.value = file.path
     selectedChangedFiles.value = [file.path]
-    await loadChangedFileDiff(repoPath, file, ignoreWhitespace)
+    const stagedFlag = preferStaged !== undefined ? preferStaged : (file.staged && !file.unstaged)
+    activeDiffStaged.value = stagedFlag
+    await loadChangedFileDiff(repoPath, file, ignoreWhitespace, stagedFlag)
   }
 
   async function selectCommit(repoPath: string, sha: string, ignoreWhitespace: boolean) {
@@ -362,6 +408,7 @@ export function useRepository() {
     stashFileDiff: readonly(stashFileDiff),
     selectedChangedFiles: readonly(selectedChangedFiles),
     activeChangedFile: readonly(activeChangedFile),
+    activeDiffStaged: readonly(activeDiffStaged),
     checkedChangedFiles: readonly(checkedChangedFiles),
     changesFilterText,
     selectedCommitSha: readonly(selectedCommitSha),

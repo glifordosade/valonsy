@@ -5,40 +5,46 @@
       "name": "installer entry point",
       "group": "native-setup",
       "value": "0x40ab5c",
-      "source": "GitHubDesktopSetup-x64.exe function 0x40ab5c -> 0x40a9e0 -> 0x407326"
+      "source": "GitHubDesktopSetup-x64.exe FUN_0040ab5c -> FUN_0040a9e0 -> FUN_00407326"
     },
     {
       "name": "embedded resource id",
       "group": "native-setup",
       "value": 131,
-      "source": "GitHubDesktopSetup-x64.exe function 0x406702 (FindResourceW 0x83 DATA)"
+      "source": "GitHubDesktopSetup-x64.exe FUN_00406702 (FindResourceW 0x83 DATA)"
     },
     {
       "name": "minimum payload size",
       "group": "native-setup",
       "value": 256,
       "unit": "bytes",
-      "source": "GitHubDesktopSetup-x64.exe function 0x406702 (0xff < SizeofResource)"
+      "source": "GitHubDesktopSetup-x64.exe FUN_00406702 (0xff < SizeofResource)"
     },
     {
       "name": "installer path buffer limit",
       "group": "native-setup",
       "value": 260,
       "unit": "chars",
-      "source": "GitHubDesktopSetup-x64.exe function 0x406702 (0x104 WCHAR)"
+      "source": "GitHubDesktopSetup-x64.exe FUN_00406702 (0x104 WCHAR)"
     },
     {
       "name": "task dialog config size",
       "group": "native-setup",
       "value": 100,
       "unit": "bytes",
-      "source": "GitHubDesktopSetup-x64.exe function 0x406221"
+      "source": "GitHubDesktopSetup-x64.exe FUN_00406221"
     },
     {
       "name": "minimum windows version",
       "group": "native-setup",
       "value": "6.0",
-      "source": "GitHubDesktopSetup-x64.exe function 0x402304 (dwMajorVersion=6, dwMinorVersion=0)"
+      "source": "GitHubDesktopSetup-x64.exe FUN_00402304 (dwMajorVersion=6, dwMinorVersion=0)"
+    },
+    {
+      "name": "dotnet reboot exit codes",
+      "group": "native-setup",
+      "value": "[1641, 3010]",
+      "source": "GitHubDesktopSetup-x64.exe FUN_004012ec (0x669, 0xbc2)"
     },
     {
       "name": "embedded payload size",
@@ -48,121 +54,160 @@
       "source": "GitHubDesktopSetup-x64.exe PE resource 131 DATA"
     },
     {
+      "name": "keytar credential struct stride",
+      "group": "native-keytar",
+      "value": 64,
+      "unit": "bytes",
+      "source": "resources/app/keytar.node FUN_18000c8e0 / FUN_1800111b0 (0x40 stride)"
+    },
+    {
+      "name": "keytar not found error",
+      "group": "native-keytar",
+      "value": 1168,
+      "source": "resources/app/keytar.node FUN_1800111b0 (GetLastError == 0x490)"
+    },
+    {
+      "name": "toast notification object size",
+      "group": "native-notifications",
+      "value": 224,
+      "unit": "bytes",
+      "source": "resources/app/desktop-notifications.node FUN_180003970 (0xe0 alloc)"
+    },
+    {
+      "name": "toast notification min args",
+      "group": "native-notifications",
+      "value": 3,
+      "source": "resources/app/desktop-notifications.node FUN_180003970 (< 3 args error)"
+    },
+    {
+      "name": "argv pointer array stride",
+      "group": "native-argv",
+      "value": 8,
+      "unit": "bytes",
+      "source": "resources/app/windows-argv-parser.node FUN_180001e30 (_calloc_base *argc * 8)"
+    },
+    {
       "name": "min window width",
       "group": "window",
       "value": 960,
       "unit": "px",
-      "source": "app/src/main-process/app-window.ts:41"
+      "source": "resources/app/main.js (minWidth=960)"
     },
     {
       "name": "min window height",
       "group": "window",
       "value": 660,
       "unit": "px",
-      "source": "app/src/main-process/app-window.ts:42"
-    },
-    {
-      "name": "toolbar height",
-      "group": "layout",
-      "value": 50,
-      "unit": "px",
-      "source": "app/styles/_variables.scss:262"
-    },
-    {
-      "name": "tab bar height",
-      "group": "layout",
-      "value": 29,
-      "unit": "px",
-      "source": "app/styles/_variables.scss:316"
-    },
-    {
-      "name": "default sidebar width",
-      "group": "layout",
-      "value": 250,
-      "unit": "px",
-      "source": "app/src/lib/stores/app-store.ts:501"
-    },
-    {
-      "name": "min sidebar width",
-      "group": "layout",
-      "value": 220,
-      "unit": "px",
-      "source": "app/src/lib/stores/app-store.ts:2968"
-    },
-    {
-      "name": "diff line number column width",
-      "group": "layout",
-      "value": 50,
-      "unit": "px",
-      "source": "app/styles/_variables.scss:403"
-    },
-    {
-      "name": "base font size",
-      "group": "typography",
-      "value": 12,
-      "unit": "px",
-      "source": "app/styles/_variables.scss:89"
-    },
-    {
-      "name": "welcome title font size",
-      "group": "typography",
-      "value": 42,
-      "unit": "px",
-      "source": "app/styles/_variables.scss:94"
-    },
-    {
-      "name": "ideal commit summary length",
-      "group": "git",
-      "value": 50,
-      "unit": "chars",
-      "source": "app/src/ui/changes/commit-message.tsx:2165"
-    },
-    {
-      "name": "default diff tab size",
-      "group": "diff",
-      "value": 4,
-      "unit": "spaces",
-      "source": "app/src/lib/stores/app-store.ts:567"
-    },
-    {
-      "name": "oauth token timeout",
-      "group": "auth",
-      "value": 30000,
-      "unit": "ms",
-      "source": "app/src/lib/oauth-token.ts:6"
-    },
-    {
-      "name": "dotcom api endpoint",
-      "group": "auth",
-      "value": "https://api.github.com",
-      "source": "app/src/lib/api.ts:2411"
-    },
-    {
-      "name": "oauth scopes",
-      "group": "auth",
-      "value": "repo user workflow",
-      "source": "app/src/lib/api.ts:144"
-    },
-    {
-      "name": "welcome exit animation",
-      "group": "animation",
-      "value": 250,
-      "unit": "ms",
-      "source": "app/src/ui/welcome/welcome.tsx:222"
-    },
-    {
-      "name": "undo commit animation",
-      "group": "animation",
-      "value": 500,
-      "unit": "ms",
-      "source": "app/styles/_variables.scss:466"
+      "source": "resources/app/main.js (minHeight=660)"
     },
     {
       "name": "interface scale default",
       "group": "layout",
       "value": 100,
       "unit": "%",
-      "estimated": true
+      "source": "resources/app/main.js Pt (zoomFactor=1 -> 100%)"
+    },
+    {
+      "name": "zoom factor steps",
+      "group": "layout",
+      "value": "[0.67,0.75,0.8,0.9,1,1.1,1.25,1.5,1.75,2]",
+      "source": "resources/app/main.js Lt/Nt/Pt"
+    },
+    {
+      "name": "toolbar height",
+      "group": "layout",
+      "value": 50,
+      "unit": "px",
+      "source": "resources/app/renderer.css (--toolbar-height: 50px)"
+    },
+    {
+      "name": "tab bar height",
+      "group": "layout",
+      "value": 29,
+      "unit": "px",
+      "source": "resources/app/renderer.css (--tab-bar-height: 29px)"
+    },
+    {
+      "name": "default sidebar width",
+      "group": "layout",
+      "value": 250,
+      "unit": "px",
+      "source": "resources/app/renderer.js (sidebarWidth=Es(250))"
+    },
+    {
+      "name": "min sidebar width",
+      "group": "layout",
+      "value": 220,
+      "unit": "px",
+      "source": "resources/app/renderer.js (Es(this.sidebarWidth,220,r))"
+    },
+    {
+      "name": "diff line number column width",
+      "group": "layout",
+      "value": 50,
+      "unit": "px",
+      "source": "resources/app/renderer.css (--diff-line-number-column-width: 50px)"
+    },
+    {
+      "name": "base font size",
+      "group": "typography",
+      "value": 12,
+      "unit": "px",
+      "source": "resources/app/renderer.css (--font-size: 12px)"
+    },
+    {
+      "name": "welcome title font size",
+      "group": "typography",
+      "value": 42,
+      "unit": "px",
+      "source": "resources/app/renderer.css (--font-size-xxl: 42px)"
+    },
+    {
+      "name": "ideal commit summary length",
+      "group": "git",
+      "value": 50,
+      "unit": "chars",
+      "source": "resources/app/renderer.js (fewer than 50 characters)"
+    },
+    {
+      "name": "default diff tab size",
+      "group": "diff",
+      "value": 4,
+      "unit": "spaces",
+      "source": "resources/app/renderer.js (Diff tab size [1,2,3,4,5,6,8,10,12])"
+    },
+    {
+      "name": "oauth token timeout",
+      "group": "auth",
+      "value": 30000,
+      "unit": "ms",
+      "source": "resources/app/renderer.js (3e4)"
+    },
+    {
+      "name": "dotcom api endpoint",
+      "group": "auth",
+      "value": "https://api.github.com",
+      "source": "resources/app/renderer.js"
+    },
+    {
+      "name": "oauth scopes",
+      "group": "auth",
+      "value": "repo user workflow",
+      "source": "resources/app/renderer.js ([\"repo\",\"user\",\"workflow\"])"
+    },
+    {
+      "name": "undo commit animation",
+      "group": "animation",
+      "value": 500,
+      "unit": "ms",
+      "source": "resources/app/renderer.js (timeout:500)"
+    },
+    {
+      "name": "trampoline payload limit",
+      "group": "native-trampoline",
+      "value": 4096,
+      "unit": "bytes",
+      "source": "desktop-askpass-trampoline.exe 0x1400010c0 & git-credential-desktop.exe 0x140001127 (0x1000 max)"
     }
   ]
 }

@@ -1,5 +1,8 @@
 import { computed, readonly, ref, shallowRef, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
+import { resolveColorTheme } from '../utils/themes'
+
+export const ZOOM_SCALE_STEPS = [67, 75, 80, 90, 100, 110, 125, 150, 175, 200] as const
 import type {
   Account,
   GitHubRepoItem,
@@ -11,7 +14,9 @@ import type {
 } from '../types/desktop'
 
 const defaultPreferences: PreferencesState = {
-  theme: 'system',
+  theme: 'orchid-citrus',
+  uiStyle: 'modern',
+  neoBrutalismCorners: 'rounded',
   tabSize: 4,
   externalEditor: 'Visual Studio Code',
   customEditorPath: '',
@@ -40,6 +45,17 @@ const defaultPreferences: PreferencesState = {
   hideWhitespaceInDiff: false,
   sidebarWidth: 250,
   interfaceScale: 100,
+  sectionGap: 12,
+  externalDiffTool: '',
+  externalMergeTool: '',
+  proxyMode: 'none',
+  proxyHost: '',
+  proxyPort: '',
+  proxyUsername: '',
+  sslVerify: true,
+  customActions: [],
+  changesViewMode: 'unified',
+  changesTreeMode: false,
 }
 
 export function useAppState() {
@@ -47,6 +63,8 @@ export function useAppState() {
   const welcomeCompleted = shallowRef(false)
   const accounts = ref<Account[]>([])
   const repositories = ref<RepositoryEntry[]>([])
+  const openRepositoryIds = ref<string[]>([])
+  const bookmarkFolders = ref<string[]>([])
   const selectedRepositoryId = shallowRef<string | null>(null)
   const preferences = ref<PreferencesState>({ ...defaultPreferences })
   const globalGitConfig = ref<GlobalGitConfig>({
@@ -60,18 +78,28 @@ export function useAppState() {
   const accountRepos = ref<Record<string, { loading: boolean; error: string | null; repos: GitHubRepoItem[] }>>({})
   const toastMessage = shallowRef<string | null>(null)
   let toastTimer: number | null = null
+  const systemPrefersDark = shallowRef(
+    Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+  )
+
+  if (window.matchMedia) {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    mq.addEventListener?.('change', e => {
+      systemPrefersDark.value = e.matches
+    })
+  }
 
   const selectedRepository = computed(
     () => repositories.value.find(r => r.id === selectedRepositoryId.value) ?? null
   )
 
-  const resolvedTheme = computed<'light' | 'dark'>(() => {
-    if (preferences.value.theme === 'dark') return 'dark'
-    if (preferences.value.theme === 'light') return 'light'
-    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
-      ? 'dark'
-      : 'light'
-  })
+  const activeColorPreset = computed(() =>
+    resolveColorTheme(preferences.value.theme, systemPrefersDark.value)
+  )
+
+  const resolvedTheme = computed<'light' | 'dark'>(() =>
+    activeColorPreset.value.isDark ? 'dark' : 'light'
+  )
 
   function applyInterfaceScale(scalePercent: number) {
     const clamped = Math.min(250, Math.max(50, Math.round(scalePercent || 100)))
@@ -85,15 +113,50 @@ export function useAppState() {
   }
 
   function applyThemeToDom() {
-    const isDark = resolvedTheme.value === 'dark'
-    document.documentElement.classList.toggle('theme-dark', isDark)
-    document.body.classList.toggle('theme-dark', isDark)
+    const preset = activeColorPreset.value
+    const isDark = preset.isDark
+    const styleId = preferences.value.uiStyle || 'modern'
+    const brutalCorners =
+      preferences.value.neoBrutalismCorners === 'sharp' ? 'sharp' : 'rounded'
+    const isSharpBrutal = styleId === 'neo-brutalism' && brutalCorners === 'sharp'
+    const rawGap = Number(preferences.value.sectionGap)
+    const sectionGap = Number.isFinite(rawGap) ? Math.min(24, Math.max(4, Math.round(rawGap))) : 12
+
+    const rootStyle = document.documentElement.style
+    for (const [k, v] of Object.entries(preset.vars)) {
+      rootStyle.setProperty(k, v)
+    }
+    rootStyle.setProperty('--section-gap', `${sectionGap}px`)
+    rootStyle.setProperty('--section-gap-sm', `${Math.max(2, Math.round(sectionGap * 0.5))}px`)
+    rootStyle.setProperty('--brutal-radius-lg', isSharpBrutal ? '0px' : '16px')
+    rootStyle.setProperty('--brutal-radius', isSharpBrutal ? '0px' : '14px')
+    rootStyle.setProperty('--brutal-radius-md', isSharpBrutal ? '0px' : '12px')
+    rootStyle.setProperty('--brutal-radius-sm', isSharpBrutal ? '0px' : '10px')
+    rootStyle.setProperty('--brutal-radius-xs', isSharpBrutal ? '0px' : '8px')
+    rootStyle.setProperty('--brutal-pill-radius', isSharpBrutal ? '0px' : '999px')
+
+    for (const el of [document.documentElement, document.body]) {
+      el.classList.toggle('theme-dark', isDark)
+      el.classList.toggle('style-classic', styleId === 'classic')
+      el.classList.toggle('style-modern', styleId === 'modern')
+      el.classList.toggle('style-neo-brutalism', styleId === 'neo-brutalism')
+      el.classList.toggle('brutal-sharp', isSharpBrutal)
+      el.classList.toggle('brutal-rounded', !isSharpBrutal)
+    }
     document.body.classList.toggle('underline-links', preferences.value.underlineLinks)
   }
 
-  watch([resolvedTheme, () => preferences.value.underlineLinks], applyThemeToDom, {
-    immediate: true,
-  })
+  watch(
+    [
+      activeColorPreset,
+      () => preferences.value.uiStyle,
+      () => preferences.value.neoBrutalismCorners,
+      () => preferences.value.underlineLinks,
+      () => preferences.value.sectionGap,
+    ],
+    applyThemeToDom,
+    { immediate: true }
+  )
 
   watch(
     () => preferences.value.interfaceScale,
@@ -120,6 +183,8 @@ export function useAppState() {
       selectedRepositoryId: selectedRepositoryId.value,
       welcomeCompleted: welcomeCompleted.value,
       preferences: preferences.value,
+      openRepositoryIds: openRepositoryIds.value,
+      bookmarkFolders: bookmarkFolders.value,
     }
     try {
       await invoke('save_app_state', { state: payload })
@@ -138,10 +203,27 @@ export function useAppState() {
     accounts.value = persisted.accounts ?? []
     repositories.value = persisted.repositories ?? []
     selectedRepositoryId.value = persisted.selectedRepositoryId ?? (repositories.value[0]?.id ?? null)
+    const validIds = new Set(repositories.value.map(r => r.id))
+    const savedTabs = (persisted.openRepositoryIds ?? []).filter(id => validIds.has(id))
+    if (selectedRepositoryId.value && !savedTabs.includes(selectedRepositoryId.value)) {
+      savedTabs.unshift(selectedRepositoryId.value)
+    }
+    openRepositoryIds.value = savedTabs
+    bookmarkFolders.value = persisted.bookmarkFolders ?? []
     welcomeCompleted.value = persisted.welcomeCompleted
     preferences.value = { ...defaultPreferences, ...(persisted.preferences ?? {}) }
+    if (!['classic', 'modern', 'neo-brutalism'].includes(preferences.value.uiStyle)) {
+      preferences.value.uiStyle = 'modern'
+    }
+    if (!['rounded', 'sharp'].includes(preferences.value.neoBrutalismCorners)) {
+      preferences.value.neoBrutalismCorners = 'rounded'
+    }
     const rawScale = Number(preferences.value.interfaceScale) || 100
     preferences.value.interfaceScale = Math.min(250, Math.max(50, Math.round(rawScale)))
+    const rawGap = Number(preferences.value.sectionGap)
+    preferences.value.sectionGap = Number.isFinite(rawGap)
+      ? Math.min(24, Math.max(4, Math.round(rawGap)))
+      : 12
     if (editors.length > 0 && !editors.some(e => e.name === preferences.value.externalEditor)) {
       preferences.value.externalEditor = editors[0].name
     }
@@ -154,6 +236,14 @@ export function useAppState() {
     loaded.value = true
     applyThemeToDom()
     applyInterfaceScale(preferences.value.interfaceScale)
+    void invoke('apply_network_settings', {
+      proxyMode: preferences.value.proxyMode || 'none',
+      proxyHost: preferences.value.proxyHost || '',
+      proxyPort: preferences.value.proxyPort || '',
+      proxyUsername: preferences.value.proxyUsername || '',
+      proxyPassword: null,
+      sslVerify: preferences.value.sslVerify !== false,
+    }).catch(() => {})
   }
 
   async function addAccount(account: Account) {
@@ -180,22 +270,62 @@ export function useAppState() {
     const existing = repositories.value.find(r => r.path === repo.path)
     if (existing) {
       selectedRepositoryId.value = existing.id
+      if (!openRepositoryIds.value.includes(existing.id)) {
+        openRepositoryIds.value.push(existing.id)
+      }
     } else {
       repositories.value.unshift(repo)
       selectedRepositoryId.value = repo.id
+      if (!openRepositoryIds.value.includes(repo.id)) {
+        openRepositoryIds.value.push(repo.id)
+      }
     }
     await persist()
   }
 
   async function selectRepository(repoId: string) {
     selectedRepositoryId.value = repoId
+    if (!openRepositoryIds.value.includes(repoId)) {
+      openRepositoryIds.value.push(repoId)
+    }
+    await persist()
+  }
+
+  async function closeRepositoryTab(repoId: string) {
+    const idx = openRepositoryIds.value.indexOf(repoId)
+    if (idx < 0) return
+    openRepositoryIds.value = openRepositoryIds.value.filter(id => id !== repoId)
+    if (selectedRepositoryId.value === repoId) {
+      const nextId =
+        openRepositoryIds.value[idx] ??
+        openRepositoryIds.value[idx - 1] ??
+        openRepositoryIds.value[0] ??
+        null
+      selectedRepositoryId.value = nextId
+    }
+    await persist()
+  }
+
+  async function createBookmarkFolder(name: string) {
+    const clean = name.trim()
+    if (!clean || bookmarkFolders.value.includes(clean)) return
+    bookmarkFolders.value.push(clean)
+    await persist()
+  }
+
+  async function deleteBookmarkFolder(name: string) {
+    bookmarkFolders.value = bookmarkFolders.value.filter(f => f !== name)
+    for (const r of repositories.value) {
+      if (r.bookmarkFolder === name) r.bookmarkFolder = null
+    }
     await persist()
   }
 
   async function removeRepository(repoId: string) {
     repositories.value = repositories.value.filter(r => r.id !== repoId)
+    openRepositoryIds.value = openRepositoryIds.value.filter(id => id !== repoId)
     if (selectedRepositoryId.value === repoId) {
-      selectedRepositoryId.value = repositories.value[0]?.id ?? null
+      selectedRepositoryId.value = openRepositoryIds.value[0] ?? repositories.value[0]?.id ?? null
     }
     await persist()
   }
@@ -228,9 +358,8 @@ export function useAppState() {
       repos: accountRepos.value[account.id]?.repos ?? [],
     }
     try {
-      const repos = await invoke<GitHubRepoItem[]>('fetch_github_repositories', {
-        endpoint: account.endpoint,
-        token: account.token,
+      const repos = await invoke<GitHubRepoItem[]>('fetch_host_repositories', {
+        account,
       })
       accountRepos.value[account.id] = { loading: false, error: null, repos }
     } catch (err) {
@@ -264,9 +393,13 @@ export function useAppState() {
       showToast('Zoom reset to 100%')
     } else {
       const current = preferences.value.interfaceScale || 100
-      const next = Math.min(200, Math.max(75, Math.round(current + delta * 100)))
-      void updatePreferences({ interfaceScale: next })
-      showToast(`Zoom ${next}%`)
+      const ladder = delta > 0 ? [...ZOOM_SCALE_STEPS] : [...ZOOM_SCALE_STEPS].reverse()
+      const nearest = ladder.reduce((best, val) =>
+        Math.abs(val - current) < Math.abs(best - current) ? val : best
+      )
+      const stepped = ladder.find(val => (delta > 0 ? val > nearest : val < nearest)) ?? nearest
+      void updatePreferences({ interfaceScale: stepped })
+      showToast(`Zoom ${stepped}%`)
     }
   }
 
@@ -275,6 +408,8 @@ export function useAppState() {
     welcomeCompleted: readonly(welcomeCompleted),
     accounts: readonly(accounts),
     repositories: readonly(repositories),
+    openRepositoryIds: readonly(openRepositoryIds),
+    bookmarkFolders: readonly(bookmarkFolders),
     selectedRepositoryId: readonly(selectedRepositoryId),
     selectedRepository,
     preferences: readonly(preferences),
@@ -291,6 +426,9 @@ export function useAppState() {
     completeWelcome,
     addRepository,
     selectRepository,
+    closeRepositoryTab,
+    createBookmarkFolder,
+    deleteBookmarkFolder,
     removeRepository,
     updateRepositoryMeta,
     updatePreferences,

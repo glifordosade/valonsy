@@ -39,9 +39,11 @@ const enterpriseApi = shallowRef('')
 const enterpriseHtml = shallowRef('')
 const enterpriseStep = shallowRef<'url' | 'token'>('url')
 const token = shallowRef('')
+const hostServerUrl = shallowRef('')
+const hostUsername = shallowRef('')
 
 // Clone state
-const cloneTab = shallowRef<'dotcom' | 'enterprise' | 'url'>('url')
+const cloneTab = shallowRef<'dotcom' | 'enterprise' | 'hosts' | 'url'>('url')
 const cloneUrl = shallowRef('')
 const cloneDest = shallowRef('')
 const cloneFilter = shallowRef('')
@@ -84,15 +86,19 @@ watch(
       enterpriseUrl.value = ''
       enterpriseStep.value = 'url'
       token.value = ''
+      hostServerUrl.value = m.mode === 'gitlab' ? 'https://gitlab.com' : ''
+      hostUsername.value = ''
     } else if (m.type === 'clone') {
       const base = await invoke<string>('get_default_repos_dir')
       cloneUrl.value = m.prefillUrl ?? ''
       cloneDest.value = m.prefillUrl ? `${base}/${extractRepoNameFromUrl(m.prefillUrl)}` : base
-      cloneTab.value = props.accounts.some(a => !a.isEnterprise)
+      cloneTab.value = props.accounts.some(a => !a.isEnterprise && (a.provider || 'github') === 'github')
         ? 'dotcom'
         : props.accounts.some(a => a.isEnterprise)
           ? 'enterprise'
-          : 'url'
+          : props.accounts.some(a => a.provider && a.provider !== 'github' && a.provider !== 'github-enterprise')
+            ? 'hosts'
+            : 'url'
     } else if (m.type === 'create-repo') {
       newRepoName.value = ''
       newRepoDesc.value = ''
@@ -162,18 +168,29 @@ async function submitEnterpriseAddress() {
   }
 }
 
-async function submitAuth(isEnterprise: boolean) {
+async function submitAuth(mode: 'dotcom' | 'enterprise' | 'bitbucket' | 'gitlab' | 'azure-devops') {
   busy.value = true
   error.value = null
   try {
-    const endpoint = isEnterprise ? enterpriseApi.value : 'https://api.github.com'
-    const htmlUrl = isEnterprise ? enterpriseHtml.value : 'https://github.com'
-    const acc = await invoke<Account>('authenticate_with_token', {
-      endpoint,
-      htmlUrl,
-      token: token.value,
-      isEnterprise,
-    })
+    let acc: Account
+    if (mode === 'dotcom' || mode === 'enterprise') {
+      const isEnterprise = mode === 'enterprise'
+      const endpoint = isEnterprise ? enterpriseApi.value : 'https://api.github.com'
+      const htmlUrl = isEnterprise ? enterpriseHtml.value : 'https://github.com'
+      acc = await invoke<Account>('authenticate_with_token', {
+        endpoint,
+        htmlUrl,
+        token: token.value,
+        isEnterprise,
+      })
+    } else {
+      acc = await invoke<Account>('authenticate_host_account', {
+        provider: mode,
+        serverUrl: hostServerUrl.value.trim() || null,
+        username: hostUsername.value.trim(),
+        token: token.value,
+      })
+    }
     emit('authenticated', acc)
     emit('toast', `Signed in as @${acc.login}`)
     emit('close')
@@ -186,12 +203,30 @@ async function submitAuth(isEnterprise: boolean) {
 
 async function runCloneWithCreds(overrideUser?: string, overridePass?: string) {
   const matchingAcc = props.accounts.find(a => cloneUrl.value.includes(new URL(a.htmlUrl).host))
+  let authUser = overrideUser ?? null
+  let authPass = overridePass ?? null
+  let authTok: string | null = null
+  if (!overrideUser && matchingAcc) {
+    if (matchingAcc.provider === 'bitbucket' && matchingAcc.token.includes(':')) {
+      const idx = matchingAcc.token.indexOf(':')
+      authUser = matchingAcc.token.slice(0, idx)
+      authPass = matchingAcc.token.slice(idx + 1)
+    } else if (matchingAcc.provider === 'gitlab') {
+      authUser = 'oauth2'
+      authPass = matchingAcc.token
+    } else if (matchingAcc.provider === 'azure-devops') {
+      authUser = matchingAcc.login || 'pat'
+      authPass = matchingAcc.token
+    } else {
+      authTok = matchingAcc.token
+    }
+  }
   const repo = await invoke<RepositoryEntry>('clone_repository', {
     url: cloneUrl.value,
     destPath: cloneDest.value,
-    token: overrideUser ? null : (matchingAcc?.token ?? null),
-    username: overrideUser ?? null,
-    password: overridePass ?? null,
+    token: authTok,
+    username: authUser,
+    password: authPass,
   })
   emit('repoAdded', repo)
   emit('toast', `Cloned ${repo.name}`)
@@ -425,7 +460,19 @@ async function submitRepoSettings() {
     <!-- Sign In Modal -->
     <div v-if="modal.type === 'sign-in'" class="modal-dialog">
       <div class="modal-header">
-        <h2>{{ modal.mode === 'dotcom' ? 'Sign in using your browser' : 'Sign in to GitHub Enterprise' }}</h2>
+        <h2>
+          {{
+            modal.mode === 'dotcom'
+              ? 'Sign in to GitHub.com'
+              : modal.mode === 'enterprise'
+                ? 'Sign in to GitHub Enterprise'
+                : modal.mode === 'bitbucket'
+                  ? 'Connect Bitbucket Cloud'
+                  : modal.mode === 'gitlab'
+                    ? 'Connect GitLab'
+                    : 'Connect Azure DevOps'
+          }}
+        </h2>
         <button type="button" class="close-x" @click="emit('close')">×</button>
       </div>
       <div class="modal-body">
@@ -446,7 +493,7 @@ async function submitRepoSettings() {
             <input v-model="token" type="password" class="gh-input" placeholder="ghp_... or github_pat_..." />
           </label>
         </template>
-        <template v-else>
+        <template v-else-if="modal.mode === 'enterprise'">
           <template v-if="enterpriseStep === 'url'">
             <label class="form-field">
               <span>Enterprise address</span>
@@ -468,6 +515,40 @@ async function submitRepoSettings() {
             </label>
           </template>
         </template>
+        <template v-else-if="modal.mode === 'bitbucket'">
+          <label class="form-field">
+            <span>Bitbucket username</span>
+            <input v-model="hostUsername" type="text" class="gh-input" placeholder="your-bitbucket-username" />
+          </label>
+          <label class="form-field">
+            <span>App Password / API Token</span>
+            <input v-model="token" type="password" class="gh-input" placeholder="ATBB..." />
+          </label>
+        </template>
+        <template v-else-if="modal.mode === 'gitlab'">
+          <label class="form-field">
+            <span>GitLab server URL</span>
+            <input v-model="hostServerUrl" type="text" class="gh-input" placeholder="https://gitlab.com" />
+          </label>
+          <label class="form-field">
+            <span>Personal Access Token (api / read_repository / write_repository)</span>
+            <input v-model="token" type="password" class="gh-input" placeholder="glpat-..." />
+          </label>
+        </template>
+        <template v-else>
+          <label class="form-field">
+            <span>Azure DevOps organization URL or name</span>
+            <input v-model="hostServerUrl" type="text" class="gh-input" placeholder="https://dev.azure.com/myorg" />
+          </label>
+          <label class="form-field">
+            <span>Username / Label (optional)</span>
+            <input v-model="hostUsername" type="text" class="gh-input" placeholder="myorg" />
+          </label>
+          <label class="form-field">
+            <span>Personal Access Token (Code Read &amp; Write)</span>
+            <input v-model="token" type="password" class="gh-input" placeholder="Paste PAT" />
+          </label>
+        </template>
       </div>
       <div class="modal-footer">
         <button type="button" class="gh-btn" @click="emit('close')">Cancel</button>
@@ -485,7 +566,7 @@ async function submitRepoSettings() {
           type="button"
           class="gh-btn gh-btn-primary"
           :disabled="busy || !token.trim()"
-          @click="submitAuth(modal.mode === 'enterprise')"
+          @click="submitAuth(modal.mode)"
         >
           {{ busy ? 'Signing in…' : 'Sign in' }}
         </button>
@@ -501,6 +582,7 @@ async function submitRepoSettings() {
       <div class="modal-tabs">
         <button type="button" :class="{ active: cloneTab === 'dotcom' }" @click="cloneTab = 'dotcom'">GitHub.com</button>
         <button type="button" :class="{ active: cloneTab === 'enterprise' }" @click="cloneTab = 'enterprise'">GitHub Enterprise</button>
+        <button type="button" :class="{ active: cloneTab === 'hosts' }" @click="cloneTab = 'hosts'">Bitbucket / GitLab / Azure</button>
         <button type="button" :class="{ active: cloneTab === 'url' }" @click="cloneTab = 'url'">URL</button>
       </div>
       <div class="modal-body">
@@ -508,16 +590,19 @@ async function submitRepoSettings() {
         <template v-if="cloneTab !== 'url'">
           <input v-model="cloneFilter" type="text" class="gh-input" placeholder="Filter your repositories" />
           <div class="clone-repo-list">
-            <template v-for="acc in accounts.filter(a => cloneTab === 'enterprise' ? a.isEnterprise : !a.isEnterprise)" :key="acc.id">
+            <template
+              v-for="acc in accounts.filter(a => cloneTab === 'enterprise' ? a.isEnterprise : cloneTab === 'hosts' ? (a.provider && a.provider !== 'github' && a.provider !== 'github-enterprise') : (!a.isEnterprise && (a.provider || 'github') === 'github'))"
+              :key="acc.id"
+            >
               <button
                 v-for="r in (accountRepos[acc.id]?.repos ?? []).filter(x => x.fullName.toLowerCase().includes(cloneFilter.toLowerCase()))"
-                :key="r.id"
+                :key="`${acc.id}-${r.id}-${r.fullName}`"
                 type="button"
                 class="clone-row"
                 :class="{ selected: cloneUrl === r.cloneUrl }"
                 @click="cloneUrl = r.cloneUrl; cloneDest = `${cloneDest.replace(/\/[^/]+$/, '')}/${r.name}`"
               >
-                {{ r.fullName }}
+                {{ r.fullName }} <span style="opacity:0.65;font-size:11px">({{ acc.provider || 'github' }})</span>
               </button>
             </template>
           </div>
@@ -870,7 +955,7 @@ async function submitRepoSettings() {
       </div>
       <div class="modal-body">
         <h3>Valonsy for Linux</h3>
-        <p>Version 3.7.1 (Tauri v2 + Vue 3)</p>
+        <p>Version 1.0.0 (Tauri v2 + Vue 3)</p>
         <p class="modal-desc">
           Native Linux desktop Git client with GitHub.com and GitHub Enterprise authentication, unified &amp; split diff viewer, branch/stash/history workflows, and Linux packaging for Arch, Debian, Fedora, and AppImage.
         </p>

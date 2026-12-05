@@ -1,55 +1,77 @@
 # GitHub Desktop Reference Mechanics (v3.7.1)
 
-Extracted from `/home/glifordosade/Downloads/GitHubDesktopSetup-x64.exe` (Squirrel.Windows PE installer, 32-bit x86) and its embedded Electron payload (`GitHubDesktop-3.7.1-full.nupkg` -> `lib/net45/resources/app/`).
+Extracted in Deep mode via Ghidra pseudocode from `/home/glifordosade/Downloads/GitHubDesktopSetup-x64.exe` (Squirrel.Windows PE installer, 32-bit x86), embedded native addon `keytar.node` (64-bit PE N-API module), and the embedded Electron payload (`GitHubDesktop-3.7.1-full.nupkg` -> `lib/net45/resources/app/`).
 
 ## 1. Decompiled Native Installer Mechanics (`GitHubDesktopSetup-x64.exe`)
-- **Entry & CRT bootstrap** (`0x40ab5c` -> `0x40a9e0`): Initializes CRT, resolves wide command line, and invokes `wWinMain` (`0x407326`).
-- **Installer entry & CLI flags** (`0x407326`):
-  - Sets `SetDefaultDllDirectories(0x800)` (`LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`).
-  - Parses `--checkInstall` (calls `0x4023d9` and appends `--silent`) and `--rerunningWithoutUAC` (elevation check `0x4062d8`; de-elevates via Shell COM `0x40653a` when elevated).
-  - Initializes Common Controls (`dwSize = 8`, `dwICC = 0x404`).
-  - Verifies Windows version (`0x402304`: `VerifyVersionInfoW` with `dwOSVersionInfoSize = 0x11c`, `dwMajorVersion = 6`, `dwMinorVersion = 0`) and .NET Framework prerequisite (`0x40115f` querying `SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full` `"Release"` -> `0x4012ec`).
-- **Squirrel payload extraction & launch** (`0x406702`):
-  - Temp path buffer limit: `260` WCHARs (`0x104` / `MAX_PATH`); checks `SQUIRREL_TEMP`, otherwise `CSIDL_LOCAL_APPDATA` (`0x1c`) or `CSIDL_COMMON_APPDATA` (`0x23`), appending `\SquirrelTemp` and log `%s\SquirrelSetup.log`.
-  - Loads PE resource ID `131` (`0x83`), type `"DATA"` (`288,649,169` bytes), requiring size `> 255` (`0xff`) bytes.
-  - Iterates embedded ZIP entries (`0x4060da`, `0x405758`) and strips path-traversal sequences (`\..\`, `\../`, `/../`, `/..\`, drive prefixes, leading slashes) in `0x405758`.
-  - Executes `"%s\Update.exe" --install . %s` (`wShowWindow = 5`, timeout `0xffffffff` ms) and deletes extracted temp files afterward.
-- **Error UI & reboot handling** (`0x406221`, `0x401847`, `0x4012ec`):
-  - TaskDialog (`0x406221`): `100`-byte config struct, title `"Installation has failed"`, buttons `"Open Setup Log"` (ID `1`) and `"Close"` (ID `2`).
-  - RunOnce persistence (`0x401847`): writes `HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce\SquirrelInstall`.
-  - .NET installer (`0x4012ec`): downloads `NDP*.exe` via `URLDownloadToFileW`, runs `/passive /norestart /showrmui` (or `/q /norestart` silently), and treats exit codes `1641` (`0x669`) and `3010` (`0xbc2`) as reboot-required (`0x401773`).
+- **Entry & CRT bootstrap** (`0x40ab5c` -> `0x40a9e0` -> `0x407326`):
+  - `entry` (`0x40ab5c`) initializes security cookies and calls CRT entry `FUN_0040a9e0` (`0x40a9e0`), which initializes CRT/atexit handlers, reads `GetShowWindowMode` (`& 0xffff`) and wide command line, and invokes `wWinMain` (`FUN_00407326` at `0x407326`).
+- **Installer entry, CLI flags & UAC de-elevation** (`0x407326`, `0x4023d9`, `0x4062d8`, `0x40653a`):
+  - Calls `SetDefaultDllDirectories(0x800)` (`LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`) both directly and dynamically from `kernel32.dll`.
+  - Parses `--checkInstall`: calls `FUN_004023d9` (`0x4023d9`), which resolves `SHGetFolderPathW(0x1c)` / `SHGetFolderPathW(0x23)` + `GetUserNameW` (`0x200` buffer), and appends `" --silent"`.
+  - Initializes COM (`CoInitialize(0)`) and Common Controls (`dwSize = 8`, `dwICC = 0x404`).
+  - Parses `--rerunningWithoutUAC` and checks token elevation via `FUN_004062d8` (`0x4062d8`, `OpenProcessToken` + `GetTokenInformation(TokenElevationType)`). If elevated without `--rerunningWithoutUAC`, appends `" --rerunningWithoutUAC"` and spawns a non-elevated instance via Shell COM dispatch `FUN_0040653a` (`0x40653a`).
+- **OS & .NET prerequisite verification** (`0x402304`, `0x40115f`, `0x4011f4`, `0x4012ec`, `0x401773`, `0x401847`):
+  - `FUN_00402304` (`0x402304`): calls `VerifyVersionInfoW` with `dwOSVersionInfoSize = 0x11c`, mask `0x23`, `dwMajorVersion = 6`, `dwMinorVersion = 0` (Windows Vista or later).
+  - `FUN_0040115f` (`0x40115f`): opens `HKLM\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full`, reads DWORD `"Release"`, and compares against `FUN_004011f4` (`0x4011f4`) version map (`1..9` -> `0x5c733`, `0x5cbf5`, `0x6004f`, `0x6040e`, `0x60632`, `0x707fe`, `0x709fc`, `0x70bf0`, `0x80ea8`; default `0x5c615`).
+  - `FUN_004012ec` (`0x4012ec`): downloads `NDP*.exe` via `URLDownloadToFileW` into `GetTempPathW` (`0x104`), executes `/passive /norestart /showrmui` (or `/q /norestart` silently) via `ShellExecuteExW`, waits `0xffffffff`, and treats exit codes `0x669` (`1641`) and `0xbc2` (`3010`) as reboot required (`FUN_00401773` at `0x401773`).
+  - `FUN_00401847` (`0x401847`): registers reboot-resume in `HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce\SquirrelInstall` (`0x104` WCHAR path).
+- **Squirrel payload extraction & launch** (`0x406702`, `0x4060da`, `0x405758`, `0x406221`):
+  - `FUN_00406702` (`0x406702`): temp path buffer limit `0x104` (`260`) WCHARs; checks `SQUIRREL_TEMP` (rejecting UNC paths via `PathIsUNCW`), else `SHGetFolderPathW` `0x1c` (`CSIDL_LOCAL_APPDATA`) or `0x23` (`CSIDL_COMMON_APPDATA`) + `GetUserNameW`, appends `\SquirrelTemp` and `%s\SquirrelSetup.log`.
+  - Loads PE resource ID `0x83` (`131`), type `"DATA"` (`288,649,169` bytes), requiring size `> 0xff` (`255`) bytes.
+  - Initializes ZIP reader state (`0x44c` bytes in `FUN_004060da` at `0x4060da`) and iterates entries via `FUN_00405758` (`0x405758`): converts entry names with `MultiByteToWideChar(0xfde9)` (UTF-8), strips drive prefixes (`?:`), leading `/` / `\`, and path-traversal tokens (`\..\`, `\../`, `/../`, `/..\`), converts DOS date `(wYear >> 9) + 0x7bc` + optional NTFS timestamps `* 10000000 + 0x19db1ded53e8000`.
+  - Executes `"%s\Update.exe" --install . %s` (`dwFlags = 1`, `wShowWindow = 5`, timeout `0xffffffff` ms) and deletes extracted temp files afterward.
+  - `FUN_00406221` (`0x406221`): displays a `100`-byte TaskDialog (`"Installation has failed"`) with `"Open Setup Log"` (ID `1`) and `"Close"` (ID `2`).
 
-## 2. Window & Layout Constants (Embedded App Payload)
-- Minimum / default window width: `960` px (`app/src/main-process/app-window.ts:41`)
-- Minimum / default window height: `660` px (`app/src/main-process/app-window.ts:42`)
-- Top toolbar height: `50` px (`app/styles/_variables.scss:262`, `--toolbar-height`)
-- Sidebar tab bar height: `29` px (`app/styles/_variables.scss:316`, `--tab-bar-height`)
-- Default sidebar width: `250` px (`app/src/lib/stores/app-store.ts:501`)
-- Minimum sidebar width: `220` px (`app/src/lib/stores/app-store.ts:2968`)
-- Default commit summary width: `250` px (`app/src/lib/stores/app-store.ts:504`)
-- Diff line-number column width: `50` px (`app/styles/_variables.scss:403`)
-- Base spacing unit: `10` px (`app/styles/_variables.scss:243`)
-- Standard border radius: `6` px (`app/styles/_variables.scss:251`)
-- Standard button / text field height: `25` px (`app/styles/_variables.scss:26, 380`)
+## 2. Decompiled Native Credential Addon (`resources/app/keytar.node`)
+- **N-API module registration** (`0x18000f8d0`): exports `getPassword` (`0x18000f270`), `setPassword` (`0x18000fcd0`), `deletePassword` (`0x18000e570`), `findPassword` (`0x18000ef20`), and `findCredentials` (`0x18000ebd0`).
+- **Parameter & credential record validation** (`0x18000f270`, `0x18000fcd0`): enforces JS string type (`valuetype == 4`) on `service`, `username`, and `password`, throwing TypeError `"Parameter 'service' must be a string"` / `'username'` / `'password'` and allocating `0xf0`-byte / `0xe8`-byte async work requests.
+- **Credential enumeration** (`0x1800111b0`): calls `CredEnumerateW`, treats `GetLastError() == 0x490` (`ERROR_NOT_FOUND`) as empty result (`status = 2`), converts wide target/account strings using `WideCharToMultiByte(0xfde9, ...)` (UTF-8), and appends `0x40`-byte credential records before `CredFree`.
+- **Result array projection** (`0x18000c8e0`): opens a `napi_handle_scope`, iterates records at `0x40`-byte stride, builds JS objects `{ account, password }`, and resolves the deferred promise via `napi_resolve_deferred`.
 
-## 3. Typography & Colors
-- Base font size: `12` px (`--font-size`, `_variables.scss:89`)
-- Small font size: `11` px (`--font-size-sm`, `_variables.scss:90`)
-- Medium font size: `14` px (`--font-size-md`, `_variables.scss:91`)
-- Welcome title size: `42` px (`--font-size-xxl`, `_variables.scss:94`)
-- Light theme: background `#ffffff`, foreground `#24292e`, secondary `#6a737d`, border `#e1e4e8`, primary button `#0366d6`
-- Dark theme: background `#24292e`, box `#1f2428`, foreground `#f6f8fa`, secondary `#959da5`, border `#141414`
+## 2b. Decompiled Native Notifications Addon (`resources/app/desktop-notifications.node`)
+- **N-API module registration** (`0x180004c89` / `FUN_180004c20`): registers `initializeNotifications`, `terminateNotifications`, `showNotification`, `closeNotification`, `getNotificationsPermission`, and `requestNotificationsPermission`.
+- **Toast dispatch** (`0x180003970` / `FUN_180003970`): requires `>= 3` string arguments (`id`, `title`, `body`, plus optional 4th argument), allocates a `0xe0` (`224`)-byte notification object, returns a JS Promise via `napi_create_promise`, and rejects with `hresult` (`napi_create_double`) on `iVar4 < 0`.
 
-## 4. Authentication & Git Behavior
-- Primary login options (`ui/welcome/start.tsx`, `ui/welcome/sign-in-enterprise.tsx`, `ui/preferences/accounts.tsx`):
-  1. **Sign in to GitHub.com** (`https://api.github.com`, scopes `repo`, `user`, `workflow`)
-  2. **Sign in to GitHub Enterprise** (HTTPS server address entry -> `<url>/api/v3`)
-  3. **Skip this step** -> Configure Git (`user.name`, `user.email`)
-- OAuth / HTTP token request timeout: `30000` ms (`oauth-token.ts:6`)
-- Welcome exit animation delay: `250` ms (`welcome.tsx:222`)
-- Undo commit animation duration: `500` ms (`_variables.scss:466`)
-- Recommended commit summary max length: `50` characters (`commit-message.tsx:2165`)
-- Default diff tab size: `4` spaces (`app-store.ts:567`), selectable `[1, 2, 3, 4, 5, 6, 8, 10, 12]`
+## 2c. Decompiled Native CLI Argv Addon (`resources/app/windows-argv-parser.node`)
+- **N-API binding** (`0x180002530` / `FUN_180002530`): registers `parseCommandLineArgv` via `napi_create_function` + `napi_set_named_property`.
+- **Argument tokenization** (`0x180001e30` / `FUN_180001e30`): validates `argc != NULL`, allocates `(strlen + 2) * 2` UTF-16 scratch via `_calloc_base`, invokes `CommandLineToArgvW`, and emits `*argc` 8-byte string pointers freed on failure.
 
-## 5. Linux Interface Resize Extension (User-Requested)
-- Interface scale dropdown in **Options → Appearance** (`View → Interface size…`): default `100`%, selectable presets `[75, 80, 90, 100, 110, 125, 150, 175, 200]`% (plus any custom step from `Ctrl+=` / `Ctrl+-`, clamped `50`–`250`%), persisted in `state.json` and applied natively via `WebviewWindow::set_zoom(scale / 100.0)`.
+## 2d. Decompiled Git Askpass & Credential Trampolines (`desktop-askpass-trampoline.exe`, `git-credential-desktop.exe`)
+- **ASKPASS & Credential Helper IPC** (`0x1400010c0` in `desktop-askpass-trampoline.exe`; `0x140001127` in `git-credential-desktop.exe`):
+  - Reads `DESKTOP_PORT` env var, connects over TCP loopback `127.0.0.1` (`Ordinal_4`), sends count string (`0x21`-byte buffer), argv items, filtered `DESKTOP_TRAMPOLINE_IDENTIFIER=ASKPASS` / `CREDENTIALHELPER` + `DESKTOP_TRAMPOLINE_TOKEN`, and stdin payload up to `0x1000` (`4096`) bytes (`4112`-byte buffer `local_2078`), then reads response up to `0x1000` bytes (`local_1068`). Enforced in `app/src-rs/git.rs` (`TRAMPOLINE_MAX_PAYLOAD_BYTES = 0x1000`).
+
+## 2e. Decompiled Squirrel Execution Stub (`GitHubDesktop_ExecutionStub.exe`)
+- **Latest version launcher** (`0x40477d` -> `0x404318` -> `0x402461`, `0x40579e`): `FUN_0040477d` allocates a `0x104` (`260`)-WCHAR module path buffer, calls `FUN_00404318` to enumerate `\\app-*` subdirectories (`dwFileAttributes & 0x10` directory bit), requires directory name length `>= 4`, skips `"app-"` prefix, parses semantic versions via `FUN_00402461` starting from `"0.0.0"`, spawns the highest version via `CreateProcessW`, and waits with `WaitForInputIdle(..., 5000)` ms.
+
+## 2f. Decompiled Sourcetree Assembly Preferences (`Sourcetree.msi` -> `Sourcetree` `3.4.8.0`)
+- Managed preferences & workflow views (`SourceTree.View.Preferences.PreferencesNetwork`, `PreferencesDiff`, `PreferencesCustomActions`, `CustomActionWindow`, `PreferencesGit`, `PreferencesHg`, `RepoTabPanel`, `HostedAccountWindow`) matched by Valonsy's multi-tab repo strip, Split Staged/Unstaged & Tree View, hunk staging, conflict resolution (Mine/Theirs/Mark Resolved), Multi-Remote Manager, SSH Keys/Agent, Proxy/SSL Network settings, Process Manager, Custom Actions (`$REPO`, `$FILE`, `$SHA`, `$BRANCH`), Mercurial (`hg` Shelve/Graft/Strip), and Bitbucket/GitLab/Azure DevOps integrations.
+
+## 3. Window, Zoom & Layout Constants (`resources/app/main.js`, `renderer.js`, `renderer.css`)
+- **Minimum / default window size** (`resources/app/main.js`): `minWidth = 960` px, `minHeight = 660` px (modal/secondary window `600 x 500`).
+- **Interface Zoom Factor Ladder & Formula** (`resources/app/main.js` `Lt`, `Nt`, `Pt`):
+  - Exact ladder `Lt = [0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]` (`67%`–`200%`), default `1.0` (`100%`), descending `Nt = Lt.slice().reverse()`.
+  - Step rule: find `nearest = ladder.reduce((a, b) => Math.abs(b - cur) < Math.abs(a - cur) ? b : a)`, then pick first `val` strictly greater (`ZoomIn` on `Lt`) or strictly lesser (`ZoomOut` on `Nt`), fallback `nearest`. Applied directly in `app/src/composables/useAppState.ts` (`ZOOM_SCALE_STEPS` & `adjustZoom`) and `PreferencesModal.vue`.
+- **Layout dimensions** (`resources/app/renderer.css`, `resources/app/renderer.js`):
+  - Top toolbar height: `50` px (`--toolbar-height`)
+  - Sidebar tab bar height: `29` px (`--tab-bar-height`)
+  - Default sidebar width: `250` px (`sidebarWidth = Es(250)`), minimum `220` px
+  - Default commit summary width: `250` px (`commitSummaryWidth = Es(250)`), minimum `100` px
+  - Diff line-number column width: `50` px (`--diff-line-number-column-width`)
+  - Standard button / input height: `25` px (`--button-height`), base box shadow `0 2px 7px var(--shadow-color)` (`--base-box-shadow`)
+
+## 4. Typography & Colors (`resources/app/renderer.css`)
+- Base font size: `12` px (`--font-size`), small `11` px (`--font-size-sm`), XS `9` px (`--font-size-xs`), medium `14` px (`--font-size-md`), large `28` px (`--font-size-lg`), XL `32` px (`--font-size-xl`), welcome XXL `42` px (`--font-size-xxl`).
+- Classic Light tokens: `--background-color: #fff`, `--box-alt-background-color: #f6f8fa`, `--button-background: #0366d6`, `--focus-color: #0366d6`, `--accent-color: #2188ff`.
+- Classic Dark tokens (`body.theme-dark`): `--text-color: #f6f8fa`, `--text-secondary-color: #959da5`, `--color-new: #28a745`, `--color-deleted: #d73a49`, `--color-modified: #dbab09`, `--color-renamed: #0366d6`, `--color-conflicted: #f66a0a`.
+
+## 5. Authentication, Git & UI Theme Extensions (`resources/app/renderer.js`)
+- API / OAuth (`resources/app/renderer.js`):
+  - GitHub.com API endpoint: `"https://api.github.com"`, scopes `["repo", "user", "workflow"]` (plus `"offline_access"` when supported); Enterprise API endpoint `<host>/api/v3`.
+  - OAuth timeout: `30000` ms (`3e4`).
+- Commit & Diff (`resources/app/renderer.js`):
+  - Recommended commit summary max length: `50` characters (`"Great commit summaries contain fewer than 50 characters"`).
+  - Default diff tab size: `4` spaces, selectable `[1, 2, 3, 4, 5, 6, 8, 10, 12]`; syntax highlight worker timeout `5000` ms (`5e3`).
+  - Undo commit animation timeout: `500` ms.
+- Valonsy Linux Extensions (`Options -> Appearance` & Sourcetree Git Workflows):
+  - UI Design (`Classic`, `Modern Bento`, `Neo-Brutalism` with selectable `Rounded` vs `Sharp / Siku` section corners and enhanced dark-mode borders/offset shadows) selectable alongside Standard / Twilight / Capture Studio / VS Code color palettes (defaulting to `Modern Bento` + `Orchid Citrus`), uniform user-configurable section & menu gap (`sectionGap` default `12` px, adjustable `4`–`24` px via `--section-gap`), live instant Appearance updates without pressing Save (and Save keeps Settings open), and native `WebviewWindow::set_zoom(scale / 100.0)` interface scaling using the extracted zoom ladder `[67, 75, 80, 90, 100, 110, 125, 150, 175, 200]`%.
+  - Extended Sourcetree-style Git workflows (`src-rs/git_extra.rs`, `SourcetreeToolsModal.vue`, `commitGraph.ts`): Git Flow (init/start/finish), Interactive Rebase (`pick`/`reword`/`edit`/`squash`/`fixup`/`drop`), Reset branch (`--soft`/`--mixed`/`--hard`), SVG visual commit & branch graph, Advanced History Search (`--grep`/`--author`/`--since`/`--until`/`--follow`), File Log & Blame/Annotate (`--line-porcelain`), Git LFS, Submodules, Subtree, Create/Apply Patch, and Repository Archive (`zip`/`tar.gz`).

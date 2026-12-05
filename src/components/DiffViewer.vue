@@ -27,6 +27,8 @@ const props = defineProps<{
   tabSize: number
   preferAbsoluteDates: boolean
   editorName: string
+  activeFileConflicted?: boolean
+  activeDiffStaged?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -43,6 +45,16 @@ const emit = defineEmits<{
   createPullRequest: []
   copySha: [sha: string]
   revertCommit: [sha: string]
+  resetCommit: [sha: string, summary: string]
+  createPatchFromCommit: [sha: string]
+  openFileLog: [filePath: string]
+  openBlame: [filePath: string, rev?: string]
+  stageHunk: [hunkIndex: number]
+  unstageHunk: [hunkIndex: number]
+  discardHunk: [hunkIndex: number]
+  resolveConflict: [filePath: string, strategy: 'ours' | 'theirs' | 'resolved']
+  launchExternalDiff: [filePath: string, staged?: boolean]
+  launchExternalMerge: [filePath: string]
 }>()
 
 const activeDiff = computed(() =>
@@ -170,6 +182,12 @@ function buildSplitRows(lines: readonly DiffLine[]): SplitRow[] {
             <button type="button" class="gh-btn" @click="emit('revertCommit', selectedCommit.sha)">
               Revert commit
             </button>
+            <button type="button" class="gh-btn" @click="emit('resetCommit', selectedCommit.sha, selectedCommit.summary)">
+              Reset…
+            </button>
+            <button type="button" class="gh-btn" @click="emit('createPatchFromCommit', selectedCommit.sha)">
+              Patch…
+            </button>
           </div>
           <pre v-if="selectedCommit.body" class="commit-detail-body">{{ selectedCommit.body }}</pre>
         </div>
@@ -196,6 +214,22 @@ function buildSplitRows(lines: readonly DiffLine[]): SplitRow[] {
               <div class="diff-toolbar-controls">
                 <span class="diff-stat-add">+{{ activeDiff.additions }}</span>
                 <span class="diff-stat-del">-{{ activeDiff.deletions }}</span>
+                <button
+                  type="button"
+                  class="gh-btn"
+                  title="View commit history for this file"
+                  @click="emit('openFileLog', activeDiff.path)"
+                >
+                  File Log
+                </button>
+                <button
+                  type="button"
+                  class="gh-btn"
+                  title="View line-by-line blame annotations"
+                  @click="emit('openBlame', activeDiff.path, selectedCommit.sha)"
+                >
+                  Blame
+                </button>
                 <button
                   type="button"
                   class="gh-btn"
@@ -272,6 +306,30 @@ function buildSplitRows(lines: readonly DiffLine[]): SplitRow[] {
             <button
               type="button"
               class="gh-btn"
+              title="View commit history for this file"
+              @click="emit('openFileLog', activeDiff.path)"
+            >
+              File Log
+            </button>
+            <button
+              type="button"
+              class="gh-btn"
+              title="View line-by-line blame annotations"
+              @click="emit('openBlame', activeDiff.path)"
+            >
+              Blame
+            </button>
+            <button
+              type="button"
+              class="gh-btn"
+              title="Open file in external diff tool"
+              @click="emit('launchExternalDiff', activeDiff.path, !!activeDiffStaged)"
+            >
+              Ext Diff
+            </button>
+            <button
+              type="button"
+              class="gh-btn"
               @click="emit('openInEditor', activeDiff.path)"
             >
               <OcticonIcon name="code" :size="13" />
@@ -297,6 +355,22 @@ function buildSplitRows(lines: readonly DiffLine[]): SplitRow[] {
           </div>
         </div>
 
+        <div v-if="activeFileConflicted && !showStashedChanges" class="conflict-resolve-bar">
+          <span class="conflict-label">Conflict detected:</span>
+          <button type="button" class="gh-btn" @click="emit('resolveConflict', activeDiff.path, 'ours')">
+            Resolve using Mine
+          </button>
+          <button type="button" class="gh-btn" @click="emit('resolveConflict', activeDiff.path, 'theirs')">
+            Resolve using Theirs
+          </button>
+          <button type="button" class="gh-btn gh-btn-primary" @click="emit('resolveConflict', activeDiff.path, 'resolved')">
+            Mark Resolved
+          </button>
+          <button type="button" class="gh-btn" @click="emit('launchExternalMerge', activeDiff.path)">
+            External Merge
+          </button>
+        </div>
+
         <div class="diff-scroll-container">
           <div v-if="activeDiff.isTooLarge" class="diff-empty-note">
             File diff is too large to display cleanly.
@@ -309,7 +383,27 @@ function buildSplitRows(lines: readonly DiffLine[]): SplitRow[] {
           </div>
           <div v-else-if="!showSideBySide" class="diff-table">
             <template v-for="(hunk, hi) in activeDiff.hunks" :key="hi">
-              <div class="diff-hunk-header">{{ hunk.header }}</div>
+              <div class="diff-hunk-header">
+                <span class="diff-hunk-title">{{ hunk.header }}</span>
+                <div v-if="!showStashedChanges" class="diff-hunk-actions">
+                  <button
+                    v-if="activeDiffStaged"
+                    type="button"
+                    class="hunk-action-btn"
+                    @click="emit('unstageHunk', hi)"
+                  >
+                    Unstage Hunk
+                  </button>
+                  <template v-else>
+                    <button type="button" class="hunk-action-btn" @click="emit('stageHunk', hi)">
+                      Stage Hunk
+                    </button>
+                    <button type="button" class="hunk-action-btn hunk-danger" @click="emit('discardHunk', hi)">
+                      Discard Hunk
+                    </button>
+                  </template>
+                </div>
+              </div>
               <div
                 v-for="(line, li) in hunk.lines"
                 :key="li"
@@ -325,7 +419,27 @@ function buildSplitRows(lines: readonly DiffLine[]): SplitRow[] {
           </div>
           <div v-else class="diff-table">
             <template v-for="(hunk, hi) in splitHunks" :key="hi">
-              <div class="diff-hunk-header">{{ hunk.header }}</div>
+              <div class="diff-hunk-header">
+                <span class="diff-hunk-title">{{ hunk.header }}</span>
+                <div v-if="!showStashedChanges" class="diff-hunk-actions">
+                  <button
+                    v-if="activeDiffStaged"
+                    type="button"
+                    class="hunk-action-btn"
+                    @click="emit('unstageHunk', hi)"
+                  >
+                    Unstage Hunk
+                  </button>
+                  <template v-else>
+                    <button type="button" class="hunk-action-btn" @click="emit('stageHunk', hi)">
+                      Stage Hunk
+                    </button>
+                    <button type="button" class="hunk-action-btn hunk-danger" @click="emit('discardHunk', hi)">
+                      Discard Hunk
+                    </button>
+                  </template>
+                </div>
+              </div>
               <div v-for="(row, ri) in hunk.rows" :key="ri" class="diff-split-row">
                 <div class="split-half" :class="row.left ? `diff-${row.left.kind}` : 'diff-empty'">
                   <span class="diff-ln">{{ row.left?.oldLine ?? '' }}</span>
@@ -404,9 +518,10 @@ function buildSplitRows(lines: readonly DiffLine[]): SplitRow[] {
 .diff-header-bar,
 .stash-header-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--box-border-color);
   background-color: var(--box-alt-background-color);
@@ -416,11 +531,19 @@ function buildSplitRows(lines: readonly DiffLine[]): SplitRow[] {
 .stash-actions,
 .diff-toolbar-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+}
+
+.diff-toolbar-controls .gh-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .diff-file-title {
+  flex: 1 1 180px;
+  min-width: 140px;
   font-family: var(--font-family-monospace);
   font-weight: 600;
   overflow: hidden;
@@ -453,11 +576,64 @@ function buildSplitRows(lines: readonly DiffLine[]): SplitRow[] {
 }
 
 .diff-hunk-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
   padding: 4px 12px;
   background-color: var(--diff-hunk-background-color);
   color: var(--diff-hunk-text-color);
   border-top: 1px solid var(--diff-border-color);
   border-bottom: 1px solid var(--diff-border-color);
+}
+
+.diff-hunk-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diff-hunk-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.hunk-action-btn {
+  border: 1px solid var(--box-border-color);
+  background-color: var(--box-background-color);
+  color: var(--text-color);
+  border-radius: 4px;
+  font-family: var(--font-family-sans-serif);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.hunk-action-btn:hover {
+  border-color: var(--focus-color);
+}
+
+.hunk-action-btn.hunk-danger:hover {
+  border-color: var(--color-deleted);
+  color: var(--color-deleted);
+}
+
+.conflict-resolve-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--box-border-color);
+  background-color: rgba(210, 153, 34, 0.14);
+}
+
+.conflict-label {
+  font-weight: 600;
+  color: var(--color-conflicted);
 }
 
 .diff-row {

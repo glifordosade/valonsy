@@ -1,3 +1,5 @@
+export type HostProvider = 'github' | 'github-enterprise' | 'bitbucket' | 'gitlab' | 'azure-devops'
+
 export interface Account {
   id: string
   login: string
@@ -8,6 +10,7 @@ export interface Account {
   htmlUrl: string
   token: string
   isEnterprise: boolean
+  provider?: HostProvider
 }
 
 export interface RepositoryEntry {
@@ -20,10 +23,22 @@ export interface RepositoryEntry {
   isGithub: boolean
   isTutorial: boolean
   lastFetchedAt: number | null
+  vcs?: 'git' | 'hg'
+  bookmarkFolder?: string | null
+}
+
+export interface CustomAction {
+  id: string
+  name: string
+  command: string
+  args: string
+  showOutput: boolean
 }
 
 export interface PreferencesState {
-  theme: 'light' | 'dark' | 'system'
+  theme: string
+  uiStyle: 'classic' | 'modern' | 'neo-brutalism'
+  neoBrutalismCorners: 'rounded' | 'sharp'
   tabSize: number
   externalEditor: string
   customEditorPath: string
@@ -52,6 +67,17 @@ export interface PreferencesState {
   hideWhitespaceInDiff: boolean
   sidebarWidth: number
   interfaceScale: number
+  sectionGap: number
+  externalDiffTool: string
+  externalMergeTool: string
+  proxyMode: 'none' | 'http' | 'socks5'
+  proxyHost: string
+  proxyPort: string
+  proxyUsername: string
+  sslVerify: boolean
+  customActions: CustomAction[]
+  changesViewMode: 'unified' | 'split'
+  changesTreeMode: boolean
 }
 
 export interface PersistedAppState {
@@ -60,6 +86,8 @@ export interface PersistedAppState {
   selectedRepositoryId: string | null
   welcomeCompleted: boolean
   preferences: PreferencesState
+  openRepositoryIds?: string[]
+  bookmarkFolders?: string[]
 }
 
 export interface GlobalGitConfig {
@@ -200,10 +228,101 @@ export interface RepoWatchFingerprint {
   elapsedMs: number
 }
 
+export interface GitFlowStatus {
+  initialized: boolean
+  hasGitFlowCli: boolean
+  masterBranch: string
+  developBranch: string
+  featurePrefix: string
+  releasePrefix: string
+  hotfixPrefix: string
+  versionPrefix: string
+  currentBranch: string
+}
+
+export interface RebaseTodoItem {
+  sha: string
+  action: 'pick' | 'reword' | 'edit' | 'squash' | 'fixup' | 'drop'
+  newMessage?: string | null
+}
+
+export interface BlameLine {
+  lineNumber: number
+  sha: string
+  shortSha: string
+  author: string
+  timestamp: number
+  summary: string
+  content: string
+}
+
+export interface LfsFileInfo {
+  oid: string
+  path: string
+  pointer: boolean
+}
+
+export interface LfsStatus {
+  installed: boolean
+  version: string | null
+  initialized: boolean
+  trackedPatterns: string[]
+  files: LfsFileInfo[]
+}
+
+export interface SubmoduleInfo {
+  name: string
+  path: string
+  sha: string
+  url: string
+  status: string
+}
+
+export interface SubtreeEntry {
+  prefix: string
+  lastSha: string
+  summary: string
+}
+
+export interface RemoteInfo {
+  name: string
+  fetchUrl: string
+  pushUrl: string
+}
+
+export interface ProcessLogEntry {
+  id: number
+  command: string
+  args: string[]
+  cwd: string
+  status: string
+  exitCode: number | null
+  output: string
+  timestamp: number
+}
+
+export interface SshKeyInfo {
+  name: string
+  path: string
+  publicKeyPath: string
+  publicKey: string
+  hasPrivate: boolean
+}
+
+export interface SshAgentStatus {
+  running: boolean
+  loadedKeys: string[]
+}
+
+export interface HgShelveEntry {
+  name: string
+  summary: string
+}
+
 export type ActiveModal =
   | { type: 'none' }
   | { type: 'preferences'; tab: PreferencesTabKey }
-  | { type: 'sign-in'; mode: 'dotcom' | 'enterprise' }
+  | { type: 'sign-in'; mode: 'dotcom' | 'enterprise' | 'bitbucket' | 'gitlab' | 'azure-devops' }
   | { type: 'clone'; prefillUrl?: string }
   | { type: 'create-repo' }
   | { type: 'add-local' }
@@ -214,6 +333,22 @@ export type ActiveModal =
   | { type: 'repo-settings' }
   | { type: 'publish-repo' }
   | { type: 'create-tag'; sha: string }
+  | { type: 'git-flow' }
+  | { type: 'interactive-rebase'; ontoSha?: string }
+  | { type: 'reset-commit'; sha: string; summary?: string }
+  | { type: 'file-log'; filePath: string }
+  | { type: 'blame'; filePath: string; rev?: string }
+  | { type: 'git-lfs' }
+  | { type: 'submodules' }
+  | { type: 'subtree' }
+  | { type: 'patch'; sha?: string }
+  | { type: 'archive'; refName?: string }
+  | { type: 'remotes' }
+  | { type: 'ssh-keys' }
+  | { type: 'process-manager' }
+  | { type: 'bookmarks' }
+  | { type: 'custom-actions' }
+  | { type: 'mercurial' }
   | { type: 'generic-auth'; remoteUrl: string; retryAction: (username: string, password: string) => Promise<void> }
   | { type: 'confirm-discard'; files: ChangedFile[]; all: boolean }
   | { type: 'confirm-action'; title: string; message: string; confirmLabel: string; danger?: boolean; onConfirm: () => Promise<void> | void }
@@ -228,5 +363,7 @@ export type PreferencesTabKey =
   | 'appearance'
   | 'notifications'
   | 'prompts'
+  | 'network'
+  | 'custom-actions'
   | 'advanced'
   | 'accessibility'

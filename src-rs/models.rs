@@ -12,6 +12,12 @@ pub struct Account {
     pub html_url: String,
     pub token: String,
     pub is_enterprise: bool,
+    #[serde(default = "default_provider")]
+    pub provider: String, // "github" | "github-enterprise" | "bitbucket" | "gitlab" | "azure-devops"
+}
+
+fn default_provider() -> String {
+    "github".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -26,12 +32,35 @@ pub struct RepositoryEntry {
     pub is_github: bool,
     pub is_tutorial: bool,
     pub last_fetched_at: Option<u64>,
+    #[serde(default = "default_vcs")]
+    pub vcs: String, // "git" | "hg"
+    #[serde(default)]
+    pub bookmark_folder: Option<String>,
+}
+
+fn default_vcs() -> String {
+    "git".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomAction {
+    pub id: String,
+    pub name: String,
+    pub command: String,
+    pub args: String,
+    pub show_output: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PreferencesState {
-    pub theme: String, // "light" | "dark" | "system"
+    #[serde(default = "default_theme")]
+    pub theme: String, // "orchid-citrus" | "system" | "light" | "dark" | "deep-abyss" | ...
+    #[serde(default = "default_ui_style")]
+    pub ui_style: String, // "classic" | "modern" | "neo-brutalism"
+    #[serde(default = "default_neo_brutalism_corners")]
+    pub neo_brutalism_corners: String, // "rounded" | "sharp"
     pub tab_size: u32,
     pub external_editor: String,
     pub custom_editor_path: String,
@@ -61,16 +90,68 @@ pub struct PreferencesState {
     pub sidebar_width: u32,
     #[serde(default = "default_interface_scale")]
     pub interface_scale: u32,
+    #[serde(default = "default_section_gap")]
+    pub section_gap: u32,
+    #[serde(default)]
+    pub external_diff_tool: String,
+    #[serde(default)]
+    pub external_merge_tool: String,
+    #[serde(default = "default_proxy_mode")]
+    pub proxy_mode: String, // "none" | "http" | "socks5"
+    #[serde(default)]
+    pub proxy_host: String,
+    #[serde(default)]
+    pub proxy_port: String,
+    #[serde(default)]
+    pub proxy_username: String,
+    #[serde(default = "default_true")]
+    pub ssl_verify: bool,
+    #[serde(default)]
+    pub custom_actions: Vec<CustomAction>,
+    #[serde(default = "default_changes_view_mode")]
+    pub changes_view_mode: String, // "unified" | "split"
+    #[serde(default)]
+    pub changes_tree_mode: bool,
+}
+
+fn default_proxy_mode() -> String {
+    "none".to_string()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_changes_view_mode() -> String {
+    "unified".to_string()
 }
 
 fn default_interface_scale() -> u32 {
     100
 }
 
+fn default_section_gap() -> u32 {
+    12
+}
+
+fn default_theme() -> String {
+    "orchid-citrus".to_string()
+}
+
+fn default_ui_style() -> String {
+    "modern".to_string()
+}
+
+fn default_neo_brutalism_corners() -> String {
+    "rounded".to_string()
+}
+
 impl Default for PreferencesState {
     fn default() -> Self {
         Self {
-            theme: "system".to_string(),
+            theme: "orchid-citrus".to_string(),
+            ui_style: "modern".to_string(),
+            neo_brutalism_corners: "rounded".to_string(),
             tab_size: 4,
             external_editor: "Visual Studio Code".to_string(),
             custom_editor_path: String::new(),
@@ -99,6 +180,17 @@ impl Default for PreferencesState {
             hide_whitespace_in_diff: false,
             sidebar_width: 250,
             interface_scale: 100,
+            section_gap: 12,
+            external_diff_tool: String::new(),
+            external_merge_tool: String::new(),
+            proxy_mode: "none".to_string(),
+            proxy_host: String::new(),
+            proxy_port: String::new(),
+            proxy_username: String::new(),
+            ssl_verify: true,
+            custom_actions: Vec::new(),
+            changes_view_mode: "unified".to_string(),
+            changes_tree_mode: false,
         }
     }
 }
@@ -111,6 +203,10 @@ pub struct PersistedAppState {
     pub selected_repository_id: Option<String>,
     pub welcome_completed: bool,
     pub preferences: PreferencesState,
+    #[serde(default)]
+    pub open_repository_ids: Vec<String>,
+    #[serde(default)]
+    pub bookmark_folders: Vec<String>,
 }
 
 impl Default for PersistedAppState {
@@ -121,6 +217,8 @@ impl Default for PersistedAppState {
             selected_repository_id: None,
             welcome_completed: false,
             preferences: PreferencesState::default(),
+            open_repository_ids: Vec::new(),
+            bookmark_folders: Vec::new(),
         }
     }
 }
@@ -291,4 +389,119 @@ pub struct RepoWatchFingerprint {
     pub fingerprint: String,
     pub active_file_stamp: Option<String>,
     pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitFlowStatus {
+    pub initialized: bool,
+    pub has_git_flow_cli: bool,
+    pub master_branch: String,
+    pub develop_branch: String,
+    pub feature_prefix: String,
+    pub release_prefix: String,
+    pub hotfix_prefix: String,
+    pub version_prefix: String,
+    pub current_branch: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RebaseTodoItem {
+    pub sha: String,
+    pub action: String,
+    pub new_message: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlameLine {
+    pub line_number: u32,
+    pub sha: String,
+    pub short_sha: String,
+    pub author: String,
+    pub timestamp: i64,
+    pub summary: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsFileInfo {
+    pub oid: String,
+    pub path: String,
+    pub pointer: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsStatus {
+    pub installed: bool,
+    pub version: Option<String>,
+    pub initialized: bool,
+    pub tracked_patterns: Vec<String>,
+    pub files: Vec<LfsFileInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmoduleInfo {
+    pub name: String,
+    pub path: String,
+    pub sha: String,
+    pub url: String,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubtreeEntry {
+    pub prefix: String,
+    pub last_sha: String,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteInfo {
+    pub name: String,
+    pub fetch_url: String,
+    pub push_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessLogEntry {
+    pub id: u64,
+    pub command: String,
+    pub args: Vec<String>,
+    pub cwd: String,
+    pub status: String,
+    pub exit_code: Option<i32>,
+    pub output: String,
+    pub timestamp: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshKeyInfo {
+    pub name: String,
+    pub path: String,
+    pub public_key_path: String,
+    pub public_key: String,
+    pub has_private: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshAgentStatus {
+    pub running: bool,
+    pub loaded_keys: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HgShelveEntry {
+    pub name: String,
+    pub summary: String,
 }

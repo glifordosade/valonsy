@@ -6,6 +6,7 @@
   --color-renamed: #0366d6;
   --color-conflicted: #c24e00;
 
+  --canvas-background-color: #f3f4f6;
   --text-color: #24292e;
   --text-secondary-color: #6a737d;
   --text-secondary-color-muted: #959da5;
@@ -25,6 +26,7 @@
   --secondary-button-border-color: #c2c8cf;
   --secondary-button-hover-background: #ffffff;
   --secondary-button-text-color: #24292e;
+  --secondary-accent-color: #28a745;
 
   --font-family-sans-serif: 'Inter', 'Cantarell', 'Noto Sans', 'Ubuntu', 'DejaVu Sans', 'Liberation Sans', sans-serif;
   --font-family-monospace: ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, Consolas, 'Liberation Mono', monospace;
@@ -58,6 +60,8 @@
   --select-arrow-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%23586069'%3E%3Cpath fill-rule='evenodd' d='M12.78 6.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 7.28a.75.75 0 0 1 1.06-1.06L8 9.94l3.72-3.72a.75.75 0 0 1 1.06 0Z'/%3E%3C/svg%3E");
 
   --spacing: 10px;
+  --section-gap: 12px;
+  --section-gap-sm: 6px;
   --spacing-double: 20px;
   --spacing-triple: 30px;
   --spacing-quad: 40px;
@@ -69,6 +73,10 @@
   --contrast-border: 1px solid var(--box-border-contrast-color);
   --shadow-color: rgba(71, 83, 95, 0.19);
   --base-box-shadow: 0 2px 7px var(--shadow-color);
+  --card-shadow: 0 2px 12px rgba(15, 23, 42, 0.05);
+
+  --brutal-border-color: #18181b;
+  --brutal-shadow-color: #18181b;
 
   --toolbar-height: 50px;
   --toolbar-background-color: #24292e;
@@ -119,77 +127,6 @@
 :root.theme-dark,
 body.theme-dark {
   color-scheme: dark;
-  --color-new: #28a745;
-  --color-deleted: #d73a49;
-  --color-modified: #dbab09;
-  --color-renamed: #0366d6;
-  --color-conflicted: #f66a0a;
-
-  --text-color: #f6f8fa;
-  --text-secondary-color: #959da5;
-  --text-secondary-color-muted: #586069;
-  --background-color: #24292e;
-
-  --link-button-color: #2e8fff;
-  --link-button-hover-color: #4ea1ff;
-
-  --secondary-button-background: #2f363d;
-  --secondary-button-border-color: #717981;
-  --secondary-button-hover-background: #373e47;
-  --secondary-button-text-color: #f6f8fa;
-
-  --scroll-bar-thumb-background-color: rgba(255, 255, 255, 0.2);
-  --scroll-bar-thumb-background-color-active: rgba(255, 255, 255, 0.5);
-
-  --box-background-color: #1f2428;
-  --box-alt-background-color: #2b3137;
-  --box-border-color: #141414;
-  --box-border-contrast-color: #6a737d;
-  --box-selected-background-color: #444d56;
-  --box-hover-background-color: #2f363d;
-  --box-selected-text-color: #f6f8fa;
-  --box-placeholder-color: #959da5;
-  --input-background-color: #161b22;
-  --input-border-color: #444d56;
-  --select-arrow-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%23959da5'%3E%3Cpath fill-rule='evenodd' d='M12.78 6.22a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 7.28a.75.75 0 0 1 1.06-1.06L8 9.94l3.72-3.72a.75.75 0 0 1 1.06 0Z'/%3E%3C/svg%3E");
-
-  --shadow-color: rgba(0, 0, 0, 0.5);
-  --toolbar-background-color: #1f2428;
-  --toolbar-border-color: #141414;
-  --toolbar-text-color: #f6f8fa;
-  --toolbar-text-secondary-color: #959da5;
-  --toolbar-button-active-color: #f6f8fa;
-  --toolbar-button-active-background-color: #1f2428;
-  --toolbar-badge-background-color: #444d56;
-
-  --app-menu-pane-background-color: #2f363d;
-  --app-menu-pane-color: #f6f8fa;
-
-  --tab-bar-background-color: #1f2428;
-  --tab-bar-hover-background-color: #2f363d;
-  --tab-bar-count-background-color: #444d56;
-
-  --diff-text-color: #f6f8fa;
-  --diff-border-color: #2f363d;
-  --diff-gutter-color: #2f363d;
-  --diff-gutter-background-color: #1f2428;
-  --diff-line-number-color: #959da5;
-  --diff-add-background-color: #13391e;
-  --diff-add-gutter-background-color: #102a17;
-  --diff-add-border-color: #176f2c;
-  --diff-delete-background-color: #4b151a;
-  --diff-delete-gutter-background-color: #360f13;
-  --diff-delete-border-color: #86181d;
-  --diff-hunk-background-color: #1f2428;
-  --diff-hunk-gutter-background-color: #191d21;
-  --diff-hunk-text-color: #959da5;
-
-  --overlay-background-color: rgba(0, 0, 0, 0.55);
-  --form-error-background: #4e1114;
-  --form-error-border-color: #86181d;
-  --form-error-text-color: #f6f8fa;
-  --warning-color: #f9c513;
-  --banner-warning-background: #272216;
 }
 
 * {
@@ -240,7 +177,7 @@ textarea {
   background-color: var(--secondary-button-background);
   border-color: var(--secondary-button-border-color);
   color: var(--secondary-button-text-color);
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease, transform 80ms ease, box-shadow 120ms ease;
 }
 
 .gh-btn:hover:not(:disabled) {
@@ -350,4 +287,636 @@ input[type='radio'] {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--scroll-bar-thumb-background-color-active);
+}
+
+/* =========================================================================
+   STYLE 2: MODERN BENTO (Capture design style / style1 / style2 / style3)
+   Floating rounded surface cards, pill tabs/buttons, airy canvas spacing
+   ========================================================================= */
+
+body #app .prefs-tabs,
+body #app .tab-panel,
+body #app .prefs-content,
+body #app .modal-body,
+body #app .accounts-list,
+body #app .style-grid,
+body #app .palette-grid,
+body #app .commit-fields,
+body #app .no-repos-grid,
+body #app .repo-list-pane,
+body #app .suggested-actions {
+  gap: var(--section-gap);
+}
+
+body #app .prefs-tabs,
+body #app .prefs-content,
+body #app .modal-body,
+body #app .commit-panel,
+body #app .no-repos-view,
+body #app .repo-list-pane {
+  padding: var(--section-gap);
+}
+
+body #app .changes-header,
+body #app .history-controls,
+body #app .diff-header-bar,
+body #app .stash-header-bar,
+body #app .commit-detail-header,
+body #app .modal-header,
+body #app .modal-footer {
+  padding: var(--section-gap-sm) var(--section-gap);
+  gap: var(--section-gap);
+}
+
+body #app .diff-toolbar-controls,
+body #app .stash-actions,
+body #app .commit-actions-row,
+body #app .header-mini-actions,
+body #app .foldout-header,
+body #app .foldout-filters,
+body #app .foldout-filter-row,
+body #app .menu-dropdown {
+  gap: var(--section-gap-sm);
+}
+
+body #app .section-spacer {
+  margin-top: var(--section-gap) !important;
+}
+
+body.style-modern #desktop-app-container {
+  background-color: var(--canvas-background-color);
+}
+
+body.style-modern .menu-bar {
+  background-color: var(--box-background-color);
+  border-bottom: 1px solid var(--box-border-color);
+  padding: 0 var(--section-gap);
+  gap: var(--section-gap-sm);
+  height: 32px;
+}
+
+body.style-modern .menu-trigger {
+  color: var(--text-color);
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-weight: 500;
+}
+
+body.style-modern .menu-trigger:hover,
+body.style-modern .menu-trigger.active {
+  background-color: var(--box-alt-background-color);
+}
+
+body.style-modern .menu-dropdown {
+  border-radius: 14px;
+  padding: var(--section-gap-sm);
+  box-shadow: var(--base-box-shadow);
+}
+
+body.style-modern .menu-item {
+  border-radius: 9px;
+  padding: var(--section-gap-sm) var(--section-gap);
+}
+
+body.style-modern #desktop-app-toolbar.toolbar {
+  margin: var(--section-gap) var(--section-gap) 0 var(--section-gap);
+  height: 54px;
+  border-radius: 16px;
+  background-color: var(--box-background-color);
+  color: var(--text-color);
+  border: 1px solid var(--box-border-color);
+  box-shadow: var(--card-shadow);
+  padding: 5px;
+  gap: var(--section-gap-sm);
+}
+
+body.style-modern .toolbar-slot {
+  border-right: none;
+}
+
+body.style-modern .toolbar-btn {
+  border-radius: 11px;
+  color: var(--text-color);
+  padding: 0 12px;
+}
+
+body.style-modern .toolbar-btn:hover:not(:disabled) {
+  background-color: var(--box-hover-background-color);
+}
+
+body.style-modern .toolbar-btn.open {
+  background-color: var(--box-alt-background-color);
+  color: var(--text-color);
+}
+
+body.style-modern .toolbar-btn .btn-title {
+  color: var(--text-secondary-color);
+}
+
+body.style-modern .ahead-behind {
+  background-color: var(--button-background);
+  color: var(--button-text-color);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+body.style-modern .foldout {
+  top: calc(100% + var(--section-gap-sm));
+  border-radius: 16px;
+  border: 1px solid var(--box-border-color);
+  box-shadow: var(--base-box-shadow);
+  overflow: hidden;
+}
+
+body.style-modern .foldout-search {
+  border-radius: 999px;
+  padding: 0 12px;
+}
+
+body.style-modern .workspace-shell {
+  padding: var(--section-gap);
+  gap: 0;
+}
+
+body.style-modern .repo-sidebar {
+  border: 1px solid var(--box-border-color);
+  border-radius: 18px;
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+}
+
+body.style-modern .sidebar-tabs {
+  margin: var(--section-gap) var(--section-gap) 0 var(--section-gap);
+  padding: 3px;
+  height: auto;
+  border-bottom: none;
+  border-radius: 999px;
+  background-color: var(--box-alt-background-color);
+  gap: var(--section-gap-sm);
+}
+
+body.style-modern .sidebar-tab {
+  border-bottom: none;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+body.style-modern .sidebar-tab.active {
+  background-color: var(--button-background);
+  color: var(--button-text-color);
+}
+
+body.style-modern .sidebar-tab.active .tab-count-badge {
+  background-color: rgba(255, 255, 255, 0.24);
+  color: var(--button-text-color);
+}
+
+body.style-modern .sidebar-resizer {
+  margin-left: 0;
+  width: var(--section-gap);
+  flex-shrink: 0;
+  border-radius: 999px;
+}
+
+body.style-modern .main-pane {
+  border: 1px solid var(--box-border-color);
+  border-radius: 18px;
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+}
+
+body.style-modern .changes-header {
+  background-color: transparent;
+  padding: var(--section-gap-sm) var(--section-gap);
+}
+
+body.style-modern .changes-filter-box {
+  margin: var(--section-gap-sm) var(--section-gap);
+  padding: 5px 12px;
+  border: 1px solid var(--input-border-color);
+  border-radius: 999px;
+}
+
+body.style-modern .file-row {
+  margin: 2px var(--section-gap);
+  border-bottom: none;
+  border-radius: 10px;
+}
+
+body.style-modern .commit-item {
+  margin: 0 var(--section-gap);
+  border-bottom: none;
+  border-radius: 8px;
+}
+
+body.style-modern .commit-panel,
+body.style-modern .history-controls {
+  background-color: var(--box-alt-background-color);
+}
+
+body.style-modern .diff-header-bar,
+body.style-modern .stash-header-bar,
+body.style-modern .commit-detail-header {
+  background-color: var(--box-background-color);
+  padding: var(--section-gap-sm) var(--section-gap);
+}
+
+body.style-modern .gh-btn {
+  border-radius: 999px;
+  padding: 5px 14px;
+}
+
+body.style-modern .gh-input,
+body.style-modern .gh-textarea,
+body.style-modern .gh-select {
+  border-radius: 11px;
+  padding: 6px 10px;
+}
+
+body.style-modern .gh-select {
+  padding-right: 28px;
+}
+
+body.style-modern .suggested-action-card,
+body.style-modern .repo-list-pane,
+body.style-modern .drag-drop-info,
+body.style-modern .cta-box,
+body.style-modern .account-row,
+body.style-modern .theme-card {
+  border-radius: 14px;
+}
+
+body.style-modern .no-repos-view {
+  background-color: var(--canvas-background-color);
+}
+
+body.style-modern .repo-list-pane {
+  box-shadow: var(--card-shadow);
+  padding: 16px;
+}
+
+body.style-modern .filter-box {
+  border-radius: 999px;
+  padding: 0 12px;
+}
+
+body.style-modern .welcome-view {
+  background-color: var(--canvas-background-color);
+}
+
+body.style-modern .welcome-right {
+  margin: var(--section-gap);
+  border: 1px solid var(--box-border-color);
+  border-radius: 22px;
+  box-shadow: var(--card-shadow);
+}
+
+body.style-modern .modal-dialog,
+body.style-modern .prefs-dialog {
+  border-radius: 18px;
+}
+
+body.style-modern .prefs-tab-btn {
+  border-radius: 999px;
+  padding: 7px 12px;
+}
+
+body.style-modern .toast-banner {
+  border-radius: 999px;
+}
+
+/* =========================================================================
+   STYLE 3: NEO-BRUTALISM (Capture neobrutalism.jpeg, 1, 2)
+   Thick ink borders, hard offset drop shadows, chunky badges & sharp/rounded toggle
+   ========================================================================= */
+
+body.style-neo-brutalism #desktop-app-container {
+  background-color: var(--canvas-background-color);
+}
+
+body.style-neo-brutalism .menu-bar {
+  background-color: var(--toolbar-background-color);
+  border-bottom: 2px solid var(--brutal-border-color);
+  height: 32px;
+  padding: 0 var(--section-gap);
+  gap: var(--section-gap-sm);
+}
+
+body.style-neo-brutalism.theme-dark .menu-bar {
+  background-color: var(--box-alt-background-color);
+}
+
+body.style-neo-brutalism .menu-trigger {
+  font-weight: 700;
+  border-radius: var(--brutal-radius-xs, 8px);
+  border: 1.5px solid transparent;
+}
+
+body.style-neo-brutalism.theme-dark .menu-trigger {
+  color: var(--text-color);
+}
+
+body.style-neo-brutalism .menu-trigger:hover,
+body.style-neo-brutalism .menu-trigger.active {
+  border-color: var(--brutal-border-color);
+  background-color: var(--secondary-accent-color);
+  color: #18181b;
+  box-shadow: 2px 2px 0 var(--brutal-subtle-shadow-color);
+}
+
+body.style-neo-brutalism .menu-dropdown {
+  border: 2px solid var(--brutal-border-color);
+  border-radius: var(--brutal-radius-md, 12px);
+  box-shadow: 4px 4px 0 var(--brutal-shadow-color);
+  padding: var(--section-gap-sm);
+  background-color: var(--brutal-surface-color);
+}
+
+body.style-neo-brutalism .menu-item {
+  border-radius: var(--brutal-radius-xs, 7px);
+  font-weight: 600;
+  padding: var(--section-gap-sm) var(--section-gap);
+}
+
+body.style-neo-brutalism #desktop-app-toolbar.toolbar {
+  margin: var(--section-gap) var(--section-gap) 0 var(--section-gap);
+  height: 54px;
+  background-color: transparent;
+  border-bottom: none;
+  gap: var(--section-gap);
+}
+
+body.style-neo-brutalism .toolbar-slot {
+  border: 2px solid var(--brutal-border-color);
+  border-radius: var(--brutal-radius-md, 12px);
+  background-color: var(--brutal-surface-color);
+  box-shadow: 3px 3px 0 var(--brutal-shadow-color);
+  overflow: visible;
+}
+
+body.style-neo-brutalism .toolbar-btn {
+  border-radius: var(--brutal-radius-sm, 10px);
+  color: var(--text-color);
+}
+
+body.style-neo-brutalism .toolbar-btn:hover:not(:disabled) {
+  background-color: var(--box-hover-background-color);
+}
+
+body.style-neo-brutalism .toolbar-btn.open {
+  background-color: var(--secondary-accent-color);
+  color: #18181b;
+}
+
+body.style-neo-brutalism .toolbar-btn .btn-title {
+  color: var(--text-secondary-color);
+  font-weight: 700;
+}
+
+body.style-neo-brutalism .toolbar-btn.open .btn-title {
+  color: #18181b;
+}
+
+body.style-neo-brutalism .ahead-behind {
+  background-color: var(--button-background);
+  color: var(--button-text-color);
+  border: 1.5px solid var(--brutal-border-color);
+  border-radius: var(--brutal-pill-radius, 999px);
+  font-weight: 700;
+}
+
+body.style-neo-brutalism .foldout {
+  top: calc(100% + var(--section-gap-sm));
+  border: 2px solid var(--brutal-border-color);
+  border-radius: var(--brutal-radius, 14px);
+  box-shadow: 5px 5px 0 var(--brutal-shadow-color);
+  background-color: var(--brutal-surface-color);
+  overflow: hidden;
+}
+
+body.style-neo-brutalism .foldout-search {
+  border: 2px solid var(--brutal-border-color);
+  border-radius: var(--brutal-radius-sm, 10px);
+  box-shadow: 2px 2px 0 var(--brutal-subtle-shadow-color);
+}
+
+body.style-neo-brutalism .workspace-shell {
+  padding: var(--section-gap);
+  gap: 0;
+}
+
+body.style-neo-brutalism .repo-sidebar {
+  border: 2px solid var(--brutal-border-color);
+  border-radius: var(--brutal-radius, 14px);
+  background-color: var(--brutal-surface-color);
+  box-shadow: 4px 4px 0 var(--brutal-shadow-color);
+  overflow: hidden;
+}
+
+body.style-neo-brutalism .sidebar-tabs {
+  padding: var(--section-gap-sm);
+  gap: var(--section-gap-sm);
+  height: auto;
+  border-bottom: 2px solid var(--brutal-border-color);
+  background-color: var(--box-alt-background-color);
+}
+
+body.style-neo-brutalism .sidebar-tab {
+  border: 2px solid var(--brutal-border-color);
+  border-radius: var(--brutal-radius-xs, 9px);
+  padding: 5px 8px;
+  background-color: var(--brutal-surface-color);
+  color: var(--text-color);
+  font-weight: 700;
+}
+
+body.style-neo-brutalism .sidebar-tab.active {
+  background-color: var(--button-background);
+  color: var(--button-text-color);
+  box-shadow: 2px 2px 0 var(--brutal-shadow-color);
+}
+
+body.style-neo-brutalism .tab-count-badge {
+  border: 1.5px solid var(--brutal-border-color);
+  border-radius: var(--brutal-pill-radius, 999px);
+  background-color: var(--secondary-accent-color);
+  color: #18181b;
+  font-weight: 700;
+}
+
+body.style-neo-brutalism .sidebar-resizer {
+  margin-left: 0;
+  width: var(--section-gap);
+  flex-shrink: 0;
+}
+
+body.style-neo-brutalism .main-pane {
+  border: 2px solid var(--brutal-border-color);
+  border-radius: var(--brutal-radius, 14px);
+  background-color: var(--brutal-surface-color);
+  box-shadow: 4px 4px 0 var(--brutal-shadow-color);
+  overflow: hidden;
+}
+
+body.style-neo-brutalism .changes-header,
+body.style-neo-brutalism .history-controls,
+body.style-neo-brutalism .diff-header-bar,
+body.style-neo-brutalism .stash-header-bar,
+body.style-neo-brutalism .commit-detail-header,
+body.style-neo-brutalism .modal-header {
+  background-color: var(--box-alt-background-color);
+  border-bottom: 2px solid var(--brutal-border-color);
+}
+
+body.style-neo-brutalism .commit-panel,
+body.style-neo-brutalism .modal-footer {
+  background-color: var(--box-alt-background-color);
+  border-top: 2px solid var(--brutal-border-color);
+}
+
+body.style-neo-brutalism .changes-filter-box {
+  margin: var(--section-gap-sm) var(--section-gap);
+  border: 2px solid var(--brutal-border-color);
+  border-radius: var(--brutal-radius-sm, 10px);
+  box-shadow: 2px 2px 0 var(--brutal-subtle-shadow-color);
+}
+
+body.style-neo-brutalism .file-row {
+  margin: 4px var(--section-gap);
+  border: 2px solid transparent;
+  border-radius: var(--brutal-radius-sm, 10px);
+}
+
+body.style-neo-brutalism .commit-item {
+  margin: 0 var(--section-gap);
+  border-left: 2px solid transparent;
+  border-right: 2px solid transparent;
+  border-top: 1px solid transparent;
+  border-bottom: 1px solid transparent;
+  border-radius: var(--brutal-radius-sm, 10px);
+}
+
+body.style-neo-brutalism .file-row.active {
+  border-color: var(--brutal-border-color);
+  box-shadow: 2px 2px 0 var(--brutal-shadow-color);
+}
+
+body.style-neo-brutalism .commit-item.active {
+  border-color: var(--brutal-border-color);
+  box-shadow: 2px 2px 0 var(--brutal-shadow-color);
+}
+
+body.style-neo-brutalism .gh-btn {
+  border: 2px solid var(--brutal-border-color);
+  border-radius: var(--brutal-radius-sm, 10px);
+  box-shadow: 2px 2px 0 var(--brutal-subtle-shadow-color);
+  font-weight: 700;
+}
+
+body.style-neo-brutalism .gh-btn.gh-btn-primary {
+  box-shadow: 3px 3px 0 var(--brutal-shadow-color);
+}
+
+body.style-neo-brutalism .gh-btn:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--brutal-subtle-shadow-color);
+}
+
+body.style-neo-brutalism .gh-input,
+body.style-neo-brutalism .gh-textarea,
+body.style-neo-brutalism .gh-select {
+  border: 2px solid var(--brutal-border-color);
+  border-radius: var(--brutal-radius-sm, 10px);
+  box-shadow: 2px 2px 0 var(--brutal-subtle-shadow-color);
+}
+
+body.style-neo-brutalism input[type='checkbox'] {
+  accent-color: var(--button-background);
+}
+
+body.style-neo-brutalism .no-repos-view,
+body.style-neo-brutalism .welcome-view {
+  background-color: var(--canvas-background-color);
+}
+
+body.style-neo-brutalism .repo-list-pane,
+body.style-neo-brutalism .suggested-action-card,
+body.style-neo-brutalism .drag-drop-info,
+body.style-neo-brutalism .cta-box,
+body.style-neo-brutalism .account-row,
+body.style-neo-brutalism .style-card,
+body.style-neo-brutalism .palette-card {
+  border: 2px solid var(--brutal-border-color);
+  border-radius: var(--brutal-radius-md, 12px);
+  box-shadow: 3px 3px 0 var(--brutal-subtle-shadow-color);
+}
+
+body.style-neo-brutalism .style-card.selected,
+body.style-neo-brutalism .palette-card.selected,
+body.style-neo-brutalism .brutal-check-btn.checked {
+  box-shadow: 3px 3px 0 var(--brutal-shadow-color);
+  border-color: var(--brutal-border-color);
+}
+
+body.style-neo-brutalism .brutal-corners-panel {
+  border: 2px solid var(--brutal-border-color);
+  border-radius: var(--brutal-radius-md, 12px);
+  box-shadow: 3px 3px 0 var(--brutal-subtle-shadow-color);
+}
+
+body.style-neo-brutalism .brutal-check-btn {
+  border: 2px solid var(--brutal-border-color);
+  border-radius: var(--brutal-radius-sm, 10px);
+  box-shadow: 2px 2px 0 var(--brutal-subtle-shadow-color);
+}
+
+body.style-neo-brutalism.brutal-sharp .style-mini-neo-brutalism,
+body.style-neo-brutalism.brutal-sharp .style-mini-neo-brutalism .mini-bar,
+body.style-neo-brutalism.brutal-sharp .style-mini-neo-brutalism .mini-side,
+body.style-neo-brutalism.brutal-sharp .style-mini-neo-brutalism .mini-main,
+body.style-neo-brutalism.brutal-sharp .style-mini-neo-brutalism .mini-pill {
+  border-radius: 0px;
+}
+
+body.style-neo-brutalism .filter-box {
+  border: 2px solid var(--brutal-border-color);
+  border-radius: var(--brutal-radius-sm, 10px);
+  box-shadow: 2px 2px 0 var(--brutal-subtle-shadow-color);
+}
+
+body.style-neo-brutalism .welcome-right {
+  margin: var(--section-gap);
+  border: 2px solid var(--brutal-border-color);
+  border-radius: var(--brutal-radius-lg, 16px);
+  background-color: var(--brutal-surface-color);
+  box-shadow: 5px 5px 0 var(--brutal-shadow-color);
+}
+
+body.style-neo-brutalism .modal-dialog,
+body.style-neo-brutalism .prefs-dialog {
+  border: 2px solid var(--brutal-border-color);
+  border-radius: var(--brutal-radius-lg, 16px);
+  background-color: var(--brutal-surface-color);
+  box-shadow: 6px 6px 0 var(--brutal-shadow-color);
+}
+
+body.style-neo-brutalism .prefs-tabs {
+  border-right: 2px solid var(--brutal-border-color);
+}
+
+body.style-neo-brutalism .prefs-tab-btn {
+  border-radius: var(--brutal-radius-sm, 10px);
+}
+
+body.style-neo-brutalism .prefs-tab-btn.active {
+  border: 2px solid var(--brutal-border-color);
+  box-shadow: 2px 2px 0 var(--brutal-shadow-color);
+  border-radius: var(--brutal-radius-sm, 10px);
+}
+
+body.style-neo-brutalism .toast-banner {
+  border: 2px solid var(--brutal-border-color);
+  border-radius: var(--brutal-radius-sm, 10px);
+  box-shadow: 3px 3px 0 var(--brutal-shadow-color);
 }

@@ -20,13 +20,21 @@ const props = defineProps<{
   showStashedChanges: boolean
   undoableCommit: { summary: string; description: string; sha: string } | null
   operationInProgress: string | null
+  viewMode: 'unified' | 'split'
+  treeMode: boolean
+  activeDiffStaged?: boolean
 }>()
 
 const emit = defineEmits<{
   'update:filterText': [val: string]
-  selectFile: [file: ChangedFile]
+  'update:viewMode': [mode: 'unified' | 'split']
+  'update:treeMode': [enabled: boolean]
+  selectFile: [file: ChangedFile, preferStaged?: boolean]
   toggleFileChecked: [path: string, checked: boolean]
   toggleAllChecked: [checked: boolean]
+  stageFiles: [paths: string[]]
+  unstageFiles: [paths: string[]]
+  resolveConflict: [path: string, strategy: 'ours' | 'theirs' | 'resolved']
   commit: [payload: { summary: string; description: string; coAuthors: string[]; amend: boolean; noVerify: boolean; signoff: boolean }]
   undoCommit: []
   discardFile: [file: ChangedFile]
@@ -47,8 +55,21 @@ const amend = shallowRef(false)
 const noVerify = shallowRef(false)
 const signoff = shallowRef(false)
 const showCommitOptions = shallowRef(false)
+const collapsedDirs = shallowRef<Record<string, boolean>>({})
 
 const summaryInput = useTemplateRef<HTMLInputElement>('summaryInput')
+
+const stagedChanges = computed(() =>
+  props.filteredChanges.filter(f => f.staged)
+)
+
+const unstagedChanges = computed(() =>
+  props.filteredChanges.filter(f => f.unstaged || (!f.staged && !f.unstaged))
+)
+
+const allStagedCount = computed(
+  () => props.changes.filter(f => f.staged).length
+)
 
 const checkedCount = computed(
   () => props.changes.filter(f => props.checkedFiles[f.path] !== false).length
@@ -62,9 +83,108 @@ const summaryTooLong = computed(
   () => props.showCommitLengthWarning && summary.value.length > 50
 )
 
-const canCommit = computed(
-  () => summary.value.trim().length > 0 && (checkedCount.value > 0 || amend.value)
+const canCommit = computed(() => {
+  if (summary.value.trim().length === 0) return false
+  if (amend.value) return true
+  if (props.viewMode === 'split') return allStagedCount.value > 0
+  return checkedCount.value > 0
+})
+
+interface FlatTreeRow {
+  type: 'dir' | 'file'
+  key: string
+  depth: number
+  label: string
+  dirKey?: string
+  count?: number
+  file?: ChangedFile
+}
+
+interface TreeBuildNode {
+  dirs: Map<string, TreeBuildNode>
+  files: { name: string; file: ChangedFile }[]
+}
+
+function buildFlatTreeRows(files: readonly ChangedFile[], sectionPrefix: string): FlatTreeRow[] {
+  const root: TreeBuildNode = { dirs: new Map(), files: [] }
+  for (const file of files) {
+    const parts = file.path.split('/').filter(Boolean)
+    if (parts.length <= 1) {
+      root.files.push({ name: file.path, file })
+      continue
+    }
+    let cur = root
+    for (let i = 0; i < parts.length - 1; i++) {
+      const seg = parts[i]
+      let next = cur.dirs.get(seg)
+      if (!next) {
+        next = { dirs: new Map(), files: [] }
+        cur.dirs.set(seg, next)
+      }
+      cur = next
+    }
+    cur.files.push({ name: parts[parts.length - 1], file })
+  }
+
+  function countNodeFiles(node: TreeBuildNode): number {
+    let total = node.files.length
+    for (const child of node.dirs.values()) {
+      total += countNodeFiles(child)
+    }
+    return total
+  }
+
+  const rows: FlatTreeRow[] = []
+  function walk(node: TreeBuildNode, depth: number, parentPath: string) {
+    const dirEntries = Array.from(node.dirs.entries()).sort((a, b) => a[0].localeCompare(b[0]))
+    for (const [dirName, child] of dirEntries) {
+      const dirPath = parentPath ? `${parentPath}/${dirName}` : dirName
+      const dirKey = `${sectionPrefix}:${dirPath}`
+      rows.push({
+        type: 'dir',
+        key: `dir:${dirKey}`,
+        depth,
+        label: dirName,
+        dirKey,
+        count: countNodeFiles(child),
+      })
+      if (!collapsedDirs.value[dirKey]) {
+        walk(child, depth + 1, dirPath)
+      }
+    }
+    const sortedFiles = [...node.files].sort((a, b) => a.name.localeCompare(b.name))
+    for (const entry of sortedFiles) {
+      rows.push({
+        type: 'file',
+        key: `file:${sectionPrefix}:${entry.file.path}`,
+        depth,
+        label: entry.name,
+        file: entry.file,
+      })
+    }
+  }
+  walk(root, 0, '')
+  return rows
+}
+
+const unifiedTreeRows = computed(() =>
+  props.treeMode ? buildFlatTreeRows(props.filteredChanges, 'all') : []
 )
+
+const stagedTreeRows = computed(() =>
+  props.treeMode && props.viewMode === 'split' ? buildFlatTreeRows(stagedChanges.value, 'staged') : []
+)
+
+const unstagedTreeRows = computed(() =>
+  props.treeMode && props.viewMode === 'split' ? buildFlatTreeRows(unstagedChanges.value, 'unstaged') : []
+)
+
+function toggleDir(dirKey: string) {
+  collapsedDirs.value = {
+    ...collapsedDirs.value,
+    [dirKey]: !collapsedDirs.value[dirKey],
+  }
+}
 
 function statusBadge(status: ChangedFile['status']): { glyph: string; cls: string; title: string } {
   switch (status) {
@@ -125,7 +245,7 @@ defineExpose({ focusSummary, summary, description })
 
     <!-- Filter & Select All header -->
     <div class="changes-header">
-      <label class="select-all-label">
+      <label v-if="viewMode === 'unified'" class="select-all-label">
         <input
           type="checkbox"
           :checked="allChecked"
@@ -134,8 +254,29 @@ defineExpose({ focusSummary, summary, description })
         />
         <span>{{ changes.length }} changed file{{ changes.length === 1 ? '' : 's' }}</span>
       </label>
+      <span v-else class="split-summary-label">
+        {{ allStagedCount }} staged · {{ unstagedChanges.length }} unstaged
+      </span>
 
       <div class="header-mini-actions">
+        <button
+          type="button"
+          class="mini-mode-btn"
+          :class="{ active: viewMode === 'split' }"
+          title="Toggle Split (Staged / Unstaged) vs Unified file list"
+          @click="emit('update:viewMode', viewMode === 'split' ? 'unified' : 'split')"
+        >
+          {{ viewMode === 'split' ? 'Split' : 'Unified' }}
+        </button>
+        <button
+          type="button"
+          class="mini-mode-btn"
+          :class="{ active: treeMode }"
+          title="Toggle Tree View vs Flat list"
+          @click="emit('update:treeMode', !treeMode)"
+        >
+          {{ treeMode ? 'Tree' : 'Flat' }}
+        </button>
         <button
           v-if="changes.length > 0"
           type="button"
@@ -168,41 +309,218 @@ defineExpose({ focusSummary, summary, description })
     </div>
 
     <!-- Changed Files List -->
-    <div class="changes-file-list">
+    <div v-if="viewMode === 'unified'" class="changes-file-list">
       <div v-if="changes.length === 0" class="no-changes-list-msg">
         No local changes
       </div>
-      <div
-        v-for="file in filteredChanges"
-        :key="file.path"
-        class="file-row"
-        :class="{ active: activeFilePath === file.path && !showStashedChanges }"
-        @click="emit('selectFile', file)"
-      >
-        <input
-          type="checkbox"
-          :checked="checkedFiles[file.path] !== false"
-          @click.stop
-          @change="emit('toggleFileChecked', file.path, ($event.target as HTMLInputElement).checked)"
-        />
-        <span class="file-path" :title="file.path">{{ file.path }}</span>
-        <div class="file-row-actions" @click.stop>
-          <button
-            type="button"
-            class="mini-icon-btn"
-            title="Discard changes"
-            @click="emit('discardFile', file)"
+      <template v-else-if="treeMode">
+        <template v-for="row in unifiedTreeRows" :key="row.key">
+          <div
+            v-if="row.type === 'dir'"
+            class="tree-dir-row"
+            :style="{ paddingLeft: `${8 + row.depth * 14}px` }"
+            @click="toggleDir(row.dirKey!)"
           >
-            <OcticonIcon name="x" :size="11" />
+            <OcticonIcon :name="collapsedDirs[row.dirKey!] ? 'chevron-right' : 'chevron-down'" :size="12" />
+            <OcticonIcon name="file-directory" :size="13" />
+            <span class="tree-dir-label">{{ row.label }}</span>
+            <span class="tree-dir-count">{{ row.count }}</span>
+          </div>
+          <div
+            v-else-if="row.file"
+            class="file-row"
+            :class="{ active: activeFilePath === row.file.path && !showStashedChanges }"
+            :style="{ paddingLeft: `${8 + row.depth * 14}px` }"
+            @click="emit('selectFile', row.file)"
+          >
+            <input
+              type="checkbox"
+              :checked="checkedFiles[row.file.path] !== false"
+              @click.stop
+              @change="emit('toggleFileChecked', row.file.path, ($event.target as HTMLInputElement).checked)"
+            />
+            <span class="file-path" :title="row.file.path">{{ row.label }}</span>
+            <div class="file-row-actions" @click.stop>
+              <button type="button" class="mini-icon-btn" title="Discard changes" @click="emit('discardFile', row.file)">
+                <OcticonIcon name="x" :size="11" />
+              </button>
+            </div>
+            <span class="status-badge" :class="statusBadge(row.file.status).cls" :title="statusBadge(row.file.status).title">
+              {{ statusBadge(row.file.status).glyph }}
+            </span>
+          </div>
+        </template>
+      </template>
+      <template v-else>
+        <div
+          v-for="file in filteredChanges"
+          :key="file.path"
+          class="file-row"
+          :class="{ active: activeFilePath === file.path && !showStashedChanges }"
+          @click="emit('selectFile', file)"
+        >
+          <input
+            type="checkbox"
+            :checked="checkedFiles[file.path] !== false"
+            @click.stop
+            @change="emit('toggleFileChecked', file.path, ($event.target as HTMLInputElement).checked)"
+          />
+          <span class="file-path" :title="file.path">{{ file.path }}</span>
+          <div class="file-row-actions" @click.stop>
+            <button
+              type="button"
+              class="mini-icon-btn"
+              title="Discard changes"
+              @click="emit('discardFile', file)"
+            >
+              <OcticonIcon name="x" :size="11" />
+            </button>
+          </div>
+          <span
+            class="status-badge"
+            :class="statusBadge(file.status).cls"
+            :title="statusBadge(file.status).title"
+          >
+            {{ statusBadge(file.status).glyph }}
+          </span>
+        </div>
+      </template>
+    </div>
+
+    <!-- Split Staged vs Unstaged Files List (Sourcetree workflow) -->
+    <div v-else class="changes-split-lists">
+      <div class="split-pane">
+        <div class="split-pane-header">
+          <span>Staged Files ({{ stagedChanges.length }})</span>
+          <button
+            v-if="stagedChanges.length > 0"
+            type="button"
+            class="mini-mode-btn"
+            @click="emit('unstageFiles', stagedChanges.map(f => f.path))"
+          >
+            Unstage All
           </button>
         </div>
-        <span
-          class="status-badge"
-          :class="statusBadge(file.status).cls"
-          :title="statusBadge(file.status).title"
-        >
-          {{ statusBadge(file.status).glyph }}
-        </span>
+        <div class="split-pane-scroll">
+          <div v-if="stagedChanges.length === 0" class="no-changes-sub-msg">No files staged for commit</div>
+          <template v-else-if="treeMode">
+            <template v-for="row in stagedTreeRows" :key="row.key">
+              <div
+                v-if="row.type === 'dir'"
+                class="tree-dir-row"
+                :style="{ paddingLeft: `${8 + row.depth * 14}px` }"
+                @click="toggleDir(row.dirKey!)"
+              >
+                <OcticonIcon :name="collapsedDirs[row.dirKey!] ? 'chevron-right' : 'chevron-down'" :size="12" />
+                <OcticonIcon name="file-directory" :size="13" />
+                <span class="tree-dir-label">{{ row.label }}</span>
+                <span class="tree-dir-count">{{ row.count }}</span>
+              </div>
+              <div
+                v-else-if="row.file"
+                class="file-row"
+                :class="{ active: activeFilePath === row.file.path && activeDiffStaged && !showStashedChanges }"
+                :style="{ paddingLeft: `${8 + row.depth * 14}px` }"
+                @click="emit('selectFile', row.file, true)"
+              >
+                <span class="file-path" :title="row.file.path">{{ row.label }}</span>
+                <div class="file-row-actions" @click.stop>
+                  <button type="button" class="mini-icon-btn" title="Unstage file" @click="emit('unstageFiles', [row.file.path])">
+                    <OcticonIcon name="dash" :size="11" />
+                  </button>
+                </div>
+                <span class="status-badge" :class="statusBadge(row.file.status).cls">{{ statusBadge(row.file.status).glyph }}</span>
+              </div>
+            </template>
+          </template>
+          <template v-else>
+            <div
+              v-for="file in stagedChanges"
+              :key="`s-${file.path}`"
+              class="file-row"
+              :class="{ active: activeFilePath === file.path && activeDiffStaged && !showStashedChanges }"
+              @click="emit('selectFile', file, true)"
+            >
+              <span class="file-path" :title="file.path">{{ file.path }}</span>
+              <div class="file-row-actions" @click.stop>
+                <button type="button" class="mini-icon-btn" title="Unstage file" @click="emit('unstageFiles', [file.path])">
+                  <OcticonIcon name="dash" :size="11" />
+                </button>
+              </div>
+              <span class="status-badge" :class="statusBadge(file.status).cls">{{ statusBadge(file.status).glyph }}</span>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <div class="split-pane">
+        <div class="split-pane-header">
+          <span>Unstaged Files ({{ unstagedChanges.length }})</span>
+          <button
+            v-if="unstagedChanges.length > 0"
+            type="button"
+            class="mini-mode-btn"
+            @click="emit('stageFiles', unstagedChanges.map(f => f.path))"
+          >
+            Stage All
+          </button>
+        </div>
+        <div class="split-pane-scroll">
+          <div v-if="unstagedChanges.length === 0" class="no-changes-sub-msg">No unstaged changes</div>
+          <template v-else-if="treeMode">
+            <template v-for="row in unstagedTreeRows" :key="row.key">
+              <div
+                v-if="row.type === 'dir'"
+                class="tree-dir-row"
+                :style="{ paddingLeft: `${8 + row.depth * 14}px` }"
+                @click="toggleDir(row.dirKey!)"
+              >
+                <OcticonIcon :name="collapsedDirs[row.dirKey!] ? 'chevron-right' : 'chevron-down'" :size="12" />
+                <OcticonIcon name="file-directory" :size="13" />
+                <span class="tree-dir-label">{{ row.label }}</span>
+                <span class="tree-dir-count">{{ row.count }}</span>
+              </div>
+              <div
+                v-else-if="row.file"
+                class="file-row"
+                :class="{ active: activeFilePath === row.file.path && !activeDiffStaged && !showStashedChanges }"
+                :style="{ paddingLeft: `${8 + row.depth * 14}px` }"
+                @click="emit('selectFile', row.file, false)"
+              >
+                <span class="file-path" :title="row.file.path">{{ row.label }}</span>
+                <div class="file-row-actions" @click.stop>
+                  <button type="button" class="mini-icon-btn" title="Stage file" @click="emit('stageFiles', [row.file.path])">
+                    <OcticonIcon name="plus" :size="11" />
+                  </button>
+                  <button type="button" class="mini-icon-btn" title="Discard changes" @click="emit('discardFile', row.file)">
+                    <OcticonIcon name="x" :size="11" />
+                  </button>
+                </div>
+                <span class="status-badge" :class="statusBadge(row.file.status).cls">{{ statusBadge(row.file.status).glyph }}</span>
+              </div>
+            </template>
+          </template>
+          <template v-else>
+            <div
+              v-for="file in unstagedChanges"
+              :key="`u-${file.path}`"
+              class="file-row"
+              :class="{ active: activeFilePath === file.path && !activeDiffStaged && !showStashedChanges }"
+              @click="emit('selectFile', file, false)"
+            >
+              <span class="file-path" :title="file.path">{{ file.path }}</span>
+              <div class="file-row-actions" @click.stop>
+                <button type="button" class="mini-icon-btn" title="Stage file" @click="emit('stageFiles', [file.path])">
+                  <OcticonIcon name="plus" :size="11" />
+                </button>
+                <button type="button" class="mini-icon-btn" title="Discard changes" @click="emit('discardFile', file)">
+                  <OcticonIcon name="x" :size="11" />
+                </button>
+              </div>
+              <span class="status-badge" :class="statusBadge(file.status).cls">{{ statusBadge(file.status).glyph }}</span>
+            </div>
+          </template>
+        </div>
       </div>
     </div>
 
@@ -599,5 +917,104 @@ defineExpose({ focusSummary, summary, description })
 
 .commit-submit-btn {
   width: 100%;
+}
+
+.split-summary-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mini-mode-btn {
+  border: 1px solid var(--box-border-color);
+  background-color: var(--box-background-color);
+  color: var(--text-secondary-color);
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.mini-mode-btn:hover,
+.mini-mode-btn.active {
+  color: var(--text-color);
+  border-color: var(--focus-color);
+}
+
+.mini-mode-btn.active {
+  background-color: var(--box-selected-background-color);
+}
+
+.changes-split-lists {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.split-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--box-border-color);
+}
+
+.split-pane-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary-color);
+  background-color: var(--box-alt-background-color);
+  border-bottom: 1px solid var(--box-border-color);
+}
+
+.split-pane-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.no-changes-sub-msg {
+  padding: 12px 10px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-secondary-color);
+}
+
+.tree-dir-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-color);
+  background-color: var(--box-alt-background-color);
+  border-bottom: 1px solid var(--box-border-color);
+  cursor: pointer;
+}
+
+.tree-dir-row:hover {
+  background-color: var(--box-hover-background-color);
+}
+
+.tree-dir-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-dir-count {
+  font-size: 10px;
+  color: var(--text-secondary-color);
 }
 </style>

@@ -10,7 +10,7 @@ use std::process::Command;
 use std::time::{Instant, UNIX_EPOCH};
 
 /// Sanitize relative repository paths against traversal (matching Setup.exe 0x405758).
-fn sanitize_rel_path(rel: &str) -> Result<String, String> {
+pub(crate) fn sanitize_rel_path(rel: &str) -> Result<String, String> {
     if rel.contains("/../") || rel.contains("\\..\\") || rel.starts_with("../") || rel.starts_with("..\\") {
         return Err("Invalid path traversal component.".to_string());
     }
@@ -22,7 +22,7 @@ const MAX_DIFF_LINES: usize = 5000;
 const MAX_STATUS_CHANGES: usize = 2500;
 const MAX_STASHES: usize = 25;
 
-async fn spawn_blocking_git<T, F>(f: F) -> Result<T, String>
+pub(crate) async fn spawn_blocking_git<T, F>(f: F) -> Result<T, String>
 where
     T: Send + 'static,
     F: FnOnce() -> Result<T, String> + Send + 'static,
@@ -49,20 +49,23 @@ fn run_git_internal(
     let out = cmd
         .output()
         .map_err(|e| format!("Failed to invoke git: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    let log_out = if !stderr.is_empty() { &stderr } else { stdout.trim() };
+    crate::process_log::record_process("git", args, repo_path, out.status.code(), log_out);
     if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).to_string())
+        Ok(stdout)
     } else {
-        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        Err(if !stderr.is_empty() { stderr } else { stdout })
+        let s_trim = stdout.trim();
+        Err(if !stderr.is_empty() { stderr } else { s_trim.to_string() })
     }
 }
 
-fn run_git(repo_path: Option<&str>, args: &[&str]) -> Result<String, String> {
+pub(crate) fn run_git(repo_path: Option<&str>, args: &[&str]) -> Result<String, String> {
     run_git_internal(repo_path, args, false)
 }
 
-fn run_git_readonly(repo_path: Option<&str>, args: &[&str]) -> Result<String, String> {
+pub(crate) fn run_git_readonly(repo_path: Option<&str>, args: &[&str]) -> Result<String, String> {
     run_git_internal(repo_path, args, true)
 }
 
@@ -116,17 +119,29 @@ fn run_git_with_auth(
     let out = cmd
         .output()
         .map_err(|e| format!("Failed to invoke git: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    let log_out = if !stderr.is_empty() { &stderr } else { stdout.trim() };
+    crate::process_log::record_process("git", args, repo_path, out.status.code(), log_out);
     if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).to_string())
+        Ok(stdout)
     } else {
-        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        Err(if !stderr.is_empty() { stderr } else { stdout })
+        let s_trim = stdout.trim();
+        Err(if !stderr.is_empty() { stderr } else { s_trim.to_string() })
     }
 }
 
+/// Loopback trampoline buffer ceiling from desktop-askpass-trampoline.exe (0x1400010c0)
+/// and git-credential-desktop.exe (0x140001127).
+pub(crate) const TRAMPOLINE_MAX_PAYLOAD_BYTES: usize = 0x1000;
+
 fn write_temp_askpass(username: &str, password: &str) -> Result<std::path::PathBuf, String> {
     use std::os::unix::fs::PermissionsExt;
+    if username.len() > TRAMPOLINE_MAX_PAYLOAD_BYTES || password.len() > TRAMPOLINE_MAX_PAYLOAD_BYTES {
+        return Err(format!(
+            "Credential exceeds trampoline buffer limit of {TRAMPOLINE_MAX_PAYLOAD_BYTES} bytes."
+        ));
+    }
     let dir = std::env::temp_dir();
     let file = dir.join(format!("valonsy-askpass-{}.sh", uuid::Uuid::new_v4()));
     let escaped_user = username.replace('\'', "'\\''");
@@ -231,8 +246,27 @@ fn add_local_repository_sync(path: String) -> Result<RepositoryEntry, String> {
     if !p.exists() || !p.is_dir() {
         return Err("Selected folder does not exist.".to_string());
     }
+    if p.join(".hg").is_dir() {
+        let name = p
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "hg-repository".to_string());
+        return Ok(RepositoryEntry {
+            id: uuid::Uuid::new_v4().to_string(),
+            name,
+            path: p.to_string_lossy().to_string(),
+            alias: None,
+            remote_url: None,
+            owner: None,
+            is_github: false,
+            is_tutorial: false,
+            last_fetched_at: None,
+            vcs: "hg".to_string(),
+            bookmark_folder: None,
+        });
+    }
     let toplevel = run_git_readonly(Some(&path), &["rev-parse", "--show-toplevel"])
-        .map_err(|_| "This directory does not appear to be a Git repository.".to_string())?;
+        .map_err(|_| "This directory does not appear to be a Git or Mercurial repository.".to_string())?;
     let root = toplevel.trim().to_string();
     let name = Path::new(&root)
         .file_name()
@@ -257,6 +291,8 @@ fn add_local_repository_sync(path: String) -> Result<RepositoryEntry, String> {
         is_github,
         is_tutorial: false,
         last_fetched_at: None,
+        vcs: "git".to_string(),
+        bookmark_folder: None,
     })
 }
 
@@ -342,6 +378,8 @@ pub async fn create_repository(
             is_github: false,
             is_tutorial: false,
             last_fetched_at: None,
+            vcs: "git".to_string(),
+            bookmark_folder: None,
         })
     })
     .await
@@ -383,6 +421,8 @@ pub async fn create_tutorial_repository() -> Result<RepositoryEntry, String> {
             is_github: false,
             is_tutorial: true,
             last_fetched_at: None,
+            vcs: "git".to_string(),
+            bookmark_folder: None,
         })
     })
     .await
@@ -1033,24 +1073,7 @@ pub async fn undo_last_commit(path: String) -> Result<(String, String), String> 
     .await
 }
 
-fn get_commit_history_sync(
-    path: String,
-    limit: Option<u32>,
-    branch_ref: Option<String>,
-) -> Result<Vec<CommitInfo>, String> {
-    let count = limit.unwrap_or(100).to_string();
-    let format = "%H%x1f%h%x1f%s%x1f%b%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%P%x1e";
-    let pretty_arg = format!("--pretty=format:{format}");
-    let mut args = vec!["log", "-n", &count, &pretty_arg];
-    let target = branch_ref.unwrap_or_default();
-    if !target.is_empty() {
-        args.push(&target);
-    }
-    let out = match run_git_readonly(Some(&path), &args) {
-        Ok(o) => o,
-        Err(_) => return Ok(Vec::new()),
-    };
-
+pub(crate) fn parse_git_log_records(out: &str) -> Vec<CommitInfo> {
     let mut commits = Vec::new();
     for rec in out.split('\x1e') {
         let rec = rec.trim();
@@ -1081,7 +1104,30 @@ fn get_commit_history_sync(
             });
         }
     }
-    Ok(commits)
+    commits
+}
+
+fn get_commit_history_sync(
+    path: String,
+    limit: Option<u32>,
+    branch_ref: Option<String>,
+) -> Result<Vec<CommitInfo>, String> {
+    let count = limit.unwrap_or(100).to_string();
+    let format = "%H%x1f%h%x1f%s%x1f%b%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%P%x1e";
+    let pretty_arg = format!("--pretty=format:{format}");
+    let mut args = vec!["log", "--topo-order", "-n", &count, &pretty_arg];
+    let target = branch_ref.unwrap_or_default();
+    if target == "__all__" {
+        args.push("--all");
+    } else if !target.is_empty() {
+        args.push(&target);
+    }
+    let out = match run_git_readonly(Some(&path), &args) {
+        Ok(o) => o,
+        Err(_) => return Ok(Vec::new()),
+    };
+
+    Ok(parse_git_log_records(&out))
 }
 
 #[tauri::command]

@@ -7,6 +7,8 @@ import type { BranchInfo, GitHubPullRequest, RepoStatus, RepositoryEntry } from 
 const props = defineProps<{
   repositories: readonly RepositoryEntry[]
   selectedRepository: RepositoryEntry | null
+  openRepositoryIds?: readonly string[]
+  bookmarkFolders?: readonly string[]
   status: RepoStatus | null
   branches: readonly BranchInfo[]
   pullRequests: readonly GitHubPullRequest[]
@@ -18,6 +20,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:openFoldout': [val: 'repo' | 'branch' | null]
   selectRepo: [repoId: string]
+  closeTab: [repoId: string]
+  openBookmarks: []
   openClone: []
   openCreateRepo: []
   openAddLocal: []
@@ -39,8 +43,50 @@ const filteredRepos = computed(() => {
   const q = repoFilter.value.trim().toLowerCase()
   if (!q) return props.repositories
   return props.repositories.filter(r =>
-    (r.alias || r.name).toLowerCase().includes(q)
+    (r.alias || r.name).toLowerCase().includes(q) ||
+    (r.bookmarkFolder || '').toLowerCase().includes(q)
   )
+})
+
+const groupedRepos = computed(() => {
+  const ungrouped: RepositoryEntry[] = []
+  const folderMap = new Map<string, RepositoryEntry[]>()
+  for (const folder of props.bookmarkFolders ?? []) {
+    folderMap.set(folder, [])
+  }
+  for (const r of filteredRepos.value) {
+    const f = r.bookmarkFolder?.trim()
+    if (f) {
+      if (!folderMap.has(f)) folderMap.set(f, [])
+      folderMap.get(f)!.push(r)
+    } else {
+      ungrouped.push(r)
+    }
+  }
+  const sections: Array<{ folder: string | null; label: string; repos: RepositoryEntry[] }> = []
+  if (ungrouped.length > 0) {
+    sections.push({ folder: null, label: 'Repositories', repos: ungrouped })
+  }
+  for (const [folder, repos] of folderMap.entries()) {
+    if (repos.length > 0 || !repoFilter.value.trim()) {
+      sections.push({ folder, label: folder, repos })
+    }
+  }
+  return sections
+})
+
+const openTabRepos = computed(() => {
+  const ids = props.openRepositoryIds ?? []
+  const byId = new Map(props.repositories.map(r => [r.id, r]))
+  const tabs: RepositoryEntry[] = []
+  for (const id of ids) {
+    const r = byId.get(id)
+    if (r) tabs.push(r)
+  }
+  if (tabs.length === 0 && props.selectedRepository) {
+    tabs.push(props.selectedRepository)
+  }
+  return tabs
 })
 
 const filteredLocalBranches = computed(() => {
@@ -119,7 +165,7 @@ function toggleFoldout(which: 'repo' | 'branch') {
 
 function onDocClick(e: MouseEvent) {
   const target = e.target as HTMLElement | null
-  if (!target?.closest('#desktop-app-toolbar')) {
+  if (!target?.closest('.toolbar-shell')) {
     emit('update:openFoldout', null)
   }
 }
@@ -129,71 +175,119 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
 </script>
 
 <template>
-  <header id="desktop-app-toolbar" class="toolbar">
-    <!-- Current Repository Dropdown -->
-    <div class="toolbar-slot repo-slot" :style="{ width: sidebarWidth + 'px' }">
+  <div class="toolbar-shell">
+    <!-- Multi-Tab Open Repositories Strip -->
+    <div v-if="repositories.length > 0" class="repo-tabs-strip" role="tablist" aria-label="Open repositories">
+      <div
+        v-for="tab in openTabRepos"
+        :key="tab.id"
+        class="repo-tab-item"
+        :class="{ active: selectedRepository?.id === tab.id }"
+        role="tab"
+        :aria-selected="selectedRepository?.id === tab.id"
+        @click="emit('selectRepo', tab.id)"
+      >
+        <OcticonIcon :name="tab.vcs === 'hg' ? 'flame' : tab.isGithub ? 'repo' : 'file-directory'" :size="12" />
+        <span class="repo-tab-name">{{ tab.alias || tab.name }}</span>
+        <span v-if="tab.vcs === 'hg'" class="vcs-pill">Hg</span>
+        <button
+          v-if="openTabRepos.length > 1"
+          type="button"
+          class="repo-tab-close"
+          title="Close tab"
+          @click.stop="emit('closeTab', tab.id)"
+        >
+          ×
+        </button>
+      </div>
       <button
         type="button"
-        class="toolbar-btn"
-        :class="{ open: openFoldout === 'repo' }"
+        class="repo-tab-add"
+        title="Open repository switcher / folders"
         @click="toggleFoldout('repo')"
       >
-        <OcticonIcon :name="selectedRepository?.isGithub ? 'repo' : 'file-directory'" :size="16" />
-        <div class="btn-labels">
-          <div class="btn-title">Current repository</div>
-          <div class="btn-desc">
-            {{ selectedRepository ? selectedRepository.alias || selectedRepository.name : 'No repository' }}
-          </div>
-        </div>
-        <OcticonIcon name="chevron-down" :size="14" />
+        +
       </button>
+    </div>
 
-      <div v-if="openFoldout === 'repo'" class="foldout repo-foldout">
-        <div class="foldout-header">
-          <div class="foldout-search">
-            <OcticonIcon name="search" :size="14" />
-            <input v-model="repoFilter" type="text" placeholder="Filter repositories" autofocus />
+    <header id="desktop-app-toolbar" class="toolbar">
+      <!-- Current Repository Dropdown -->
+      <div class="toolbar-slot repo-slot" :style="{ width: sidebarWidth + 'px' }">
+        <button
+          type="button"
+          class="toolbar-btn"
+          :class="{ open: openFoldout === 'repo' }"
+          @click="toggleFoldout('repo')"
+        >
+          <OcticonIcon :name="selectedRepository?.vcs === 'hg' ? 'flame' : selectedRepository?.isGithub ? 'repo' : 'file-directory'" :size="16" />
+          <div class="btn-labels">
+            <div class="btn-title">
+              Current repository
+              <span v-if="selectedRepository?.vcs === 'hg'" class="vcs-pill">Hg</span>
+            </div>
+            <div class="btn-desc">
+              {{ selectedRepository ? selectedRepository.alias || selectedRepository.name : 'No repository' }}
+            </div>
           </div>
-          <div class="add-dropdown-row">
-            <button type="button" class="gh-btn" @click="emit('openClone'); emit('update:openFoldout', null)">
-              Clone…
-            </button>
-            <button type="button" class="gh-btn" @click="emit('openCreateRepo'); emit('update:openFoldout', null)">
-              New…
-            </button>
-            <button type="button" class="gh-btn" @click="emit('openAddLocal'); emit('update:openFoldout', null)">
-              Add…
-            </button>
+          <OcticonIcon name="chevron-down" :size="14" />
+        </button>
+
+        <div v-if="openFoldout === 'repo'" class="foldout repo-foldout">
+          <div class="foldout-header">
+            <div class="foldout-search">
+              <OcticonIcon name="search" :size="14" />
+              <input v-model="repoFilter" type="text" placeholder="Filter repositories" autofocus />
+            </div>
+            <div class="add-dropdown-row">
+              <button type="button" class="gh-btn" @click="emit('openClone'); emit('update:openFoldout', null)">
+                Clone…
+              </button>
+              <button type="button" class="gh-btn" @click="emit('openCreateRepo'); emit('update:openFoldout', null)">
+                New…
+              </button>
+              <button type="button" class="gh-btn" @click="emit('openAddLocal'); emit('update:openFoldout', null)">
+                Add…
+              </button>
+              <button type="button" class="gh-btn" @click="emit('openBookmarks'); emit('update:openFoldout', null)">
+                Folders…
+              </button>
+            </div>
           </div>
-        </div>
-        <div class="foldout-list">
-          <div v-if="filteredRepos.length === 0" class="foldout-empty">No repositories</div>
-          <div
-            v-for="r in filteredRepos"
-            :key="r.id"
-            class="foldout-item-row"
-            :class="{ active: selectedRepository?.id === r.id }"
-          >
-            <button
-              type="button"
-              class="foldout-item-main"
-              @click="emit('selectRepo', r.id); emit('update:openFoldout', null)"
-            >
-              <OcticonIcon :name="r.isGithub ? 'repo' : 'file-directory'" :size="14" />
-              <span class="foldout-item-name">{{ r.alias || r.name }}</span>
-            </button>
-            <button
-              type="button"
-              class="foldout-remove-btn"
-              title="Remove repository"
-              @click.stop="emit('removeRepo', r.id)"
-            >
-              <OcticonIcon name="x" :size="12" />
-            </button>
+          <div class="foldout-list">
+            <div v-if="filteredRepos.length === 0" class="foldout-empty">No repositories</div>
+            <template v-for="section in groupedRepos" :key="section.label">
+              <div v-if="groupedRepos.length > 1 || section.folder" class="foldout-section-title">
+                {{ section.folder ? `📁 ${section.label}` : section.label }}
+              </div>
+              <div v-if="section.repos.length === 0" class="foldout-empty-sub">Empty folder</div>
+              <div
+                v-for="r in section.repos"
+                :key="r.id"
+                class="foldout-item-row"
+                :class="{ active: selectedRepository?.id === r.id }"
+              >
+                <button
+                  type="button"
+                  class="foldout-item-main"
+                  @click="emit('selectRepo', r.id); emit('update:openFoldout', null)"
+                >
+                  <OcticonIcon :name="r.vcs === 'hg' ? 'flame' : r.isGithub ? 'repo' : 'file-directory'" :size="14" />
+                  <span class="foldout-item-name">{{ r.alias || r.name }}</span>
+                  <span v-if="r.vcs === 'hg'" class="vcs-pill">Hg</span>
+                </button>
+                <button
+                  type="button"
+                  class="foldout-remove-btn"
+                  title="Remove repository"
+                  @click.stop="emit('removeRepo', r.id)"
+                >
+                  <OcticonIcon name="x" :size="12" />
+                </button>
+              </div>
+            </template>
           </div>
         </div>
       </div>
-    </div>
 
     <!-- Current Branch Dropdown -->
     <div v-if="selectedRepository" class="toolbar-slot branch-slot">
@@ -333,10 +427,97 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
     </div>
 
     <div class="toolbar-spacer" />
-  </header>
+    </header>
+  </div>
 </template>
 
 <style scoped>
+.toolbar-shell {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 30;
+}
+
+.repo-tabs-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px var(--section-gap, 12px);
+  background-color: var(--box-alt-background-color);
+  border-bottom: 1px solid var(--box-border-color);
+  overflow-x: auto;
+  min-height: 30px;
+}
+
+.repo-tab-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  color: var(--text-secondary-color);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  max-width: 190px;
+  flex-shrink: 0;
+}
+
+.repo-tab-item:hover {
+  background-color: var(--box-hover-background-color);
+  color: var(--text-color);
+}
+
+.repo-tab-item.active {
+  background-color: var(--background-color);
+  border-color: var(--box-border-color);
+  color: var(--text-color);
+  font-weight: 600;
+}
+
+.repo-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.repo-tab-close,
+.repo-tab-add {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary-color);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 3px;
+  border-radius: 3px;
+}
+
+.repo-tab-close:hover,
+.repo-tab-add:hover {
+  background-color: var(--box-hover-background-color);
+  color: var(--text-color);
+}
+
+.vcs-pill {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background-color: var(--box-selected-background-color);
+  color: var(--text-color);
+  border: 1px solid var(--box-border-color);
+}
+
+.foldout-empty-sub {
+  padding: 6px 10px;
+  font-size: 11px;
+  color: var(--text-secondary-color);
+}
+
 .toolbar {
   height: var(--toolbar-height);
   background-color: var(--toolbar-background-color);

@@ -1,6 +1,6 @@
 [package]
 name = "gh-desktop-linux"
-version = "3.7.1"
+version = "1.0.0"
 description = "Valonsy — Linux Git & GitHub Client built with Tauri and Vue 3"
 authors = ["GhDesktop Linux"]
 edition = "2021"

@@ -1,4 +1,4 @@
-use crate::models::{PersistedAppState, ToolOption};
+use crate::models::{PersistedAppState, SshAgentStatus, SshKeyInfo, ToolOption};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -222,37 +222,82 @@ pub async fn open_in_terminal(shell_cmd: String, path: String) -> Result<(), Str
     .map_err(|e| e.to_string())?
 }
 
+fn run_dialog_sync(zenity_args: Vec<String>, kdialog_args: Vec<String>) -> Option<String> {
+    if command_exists("zenity") {
+        if let Ok(out) = Command::new("zenity").args(&zenity_args).output() {
+            if out.status.success() {
+                let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !p.is_empty() {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    if command_exists("kdialog") {
+        if let Ok(out) = Command::new("kdialog").args(&kdialog_args).output() {
+            if out.status.success() {
+                let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !p.is_empty() {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    None
+}
+
 #[tauri::command]
 pub async fn pick_folder_dialog(title: Option<String>) -> Option<String> {
     tokio::task::spawn_blocking(move || {
         let heading = title.unwrap_or_else(|| "Select Folder".to_string());
-        if command_exists("zenity") {
-            if let Ok(out) = Command::new("zenity")
-                .args(["--file-selection", "--directory", &format!("--title={heading}")])
-                .output()
-            {
-                if out.status.success() {
-                    let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                    if !p.is_empty() {
-                        return Some(p);
-                    }
-                }
+        run_dialog_sync(
+            vec![
+                "--file-selection".into(),
+                "--directory".into(),
+                format!("--title={heading}"),
+            ],
+            vec!["--getexistingdirectory".into(), ".".into(), "--title".into(), heading],
+        )
+    })
+    .await
+    .unwrap_or(None)
+}
+
+#[tauri::command]
+pub async fn pick_file_dialog(title: Option<String>, filter_pattern: Option<String>) -> Option<String> {
+    tokio::task::spawn_blocking(move || {
+        let heading = title.unwrap_or_else(|| "Select File".to_string());
+        let mut z_args = vec!["--file-selection".into(), format!("--title={heading}")];
+        if let Some(ref pat) = filter_pattern {
+            if !pat.trim().is_empty() {
+                z_args.push(format!("--file-filter={pat}"));
             }
         }
-        if command_exists("kdialog") {
-            if let Ok(out) = Command::new("kdialog")
-                .args(["--getexistingdirectory", ".", "--title", &heading])
-                .output()
-            {
-                if out.status.success() {
-                    let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                    if !p.is_empty() {
-                        return Some(p);
-                    }
-                }
-            }
-        }
-        None
+        let k_filter = filter_pattern.unwrap_or_else(|| "*".to_string());
+        run_dialog_sync(
+            z_args,
+            vec!["--getopenfilename".into(), ".".into(), k_filter, "--title".into(), heading],
+        )
+    })
+    .await
+    .unwrap_or(None)
+}
+
+#[tauri::command]
+pub async fn save_file_dialog(title: Option<String>, default_name: Option<String>) -> Option<String> {
+    tokio::task::spawn_blocking(move || {
+        let heading = title.unwrap_or_else(|| "Save File".to_string());
+        let name = default_name.unwrap_or_else(|| "output".to_string());
+        run_dialog_sync(
+            vec![
+                "--file-selection".into(),
+                "--save".into(),
+                "--confirm-overwrite".into(),
+                format!("--filename={name}"),
+                format!("--title={heading}"),
+            ],
+            vec!["--getsavefilename".into(), name, "*".into(), "--title".into(), heading],
+        )
     })
     .await
     .unwrap_or(None)
@@ -267,4 +312,239 @@ pub fn set_interface_scale(app: tauri::AppHandle, scale_percent: u32) -> Result<
         win.set_zoom(factor).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+fn ssh_dir_path() -> Result<PathBuf, String> {
+    let home = dirs::home_dir().ok_or_else(|| "Could not determine user home directory.".to_string())?;
+    let dir = home.join(".ssh");
+    if !dir.exists() {
+        std::fs::create_dir_all(&dir).map_err(|e| format!("Failed to create ~/.ssh: {e}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+        }
+    }
+    Ok(dir)
+}
+
+#[tauri::command]
+pub async fn list_ssh_keys() -> Result<Vec<SshKeyInfo>, String> {
+    tokio::task::spawn_blocking(|| -> Result<Vec<SshKeyInfo>, String> {
+        let dir = ssh_dir_path()?;
+        let entries = std::fs::read_dir(&dir).map_err(|e| format!("Failed to read ~/.ssh: {e}"))?;
+        let mut keys = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let Some(fname) = path.file_name().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if !fname.ends_with(".pub") {
+                continue;
+            }
+            let base_name = fname.trim_end_matches(".pub").to_string();
+            let priv_path = dir.join(&base_name);
+            let public_key = std::fs::read_to_string(&path).unwrap_or_default().trim().to_string();
+            keys.push(SshKeyInfo {
+                name: base_name,
+                path: priv_path.to_string_lossy().to_string(),
+                public_key_path: path.to_string_lossy().to_string(),
+                public_key,
+                has_private: priv_path.exists(),
+            });
+        }
+        keys.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(keys)
+    })
+    .await
+    .map_err(|e| format!("SSH key listing failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn generate_ssh_key(
+    name: String,
+    comment: String,
+    key_type: String,
+) -> Result<SshKeyInfo, String> {
+    tokio::task::spawn_blocking(move || -> Result<SshKeyInfo, String> {
+        let clean_name = name.trim().replace(['/', '\\', ' '], "_");
+        if clean_name.is_empty() || clean_name.contains("..") {
+            return Err("Enter a valid SSH key filename.".to_string());
+        }
+        let dir = ssh_dir_path()?;
+        let key_path = dir.join(&clean_name);
+        if key_path.exists() {
+            return Err(format!("SSH key '{}' already exists.", clean_name));
+        }
+        let ktype = match key_type.trim().to_lowercase().as_str() {
+            "rsa" => "rsa",
+            _ => "ed25519",
+        };
+        let key_path_str = key_path.to_string_lossy().to_string();
+        let clean_comment = if comment.trim().is_empty() {
+            "valonsy-git".to_string()
+        } else {
+            comment.trim().to_string()
+        };
+        let mut args = vec!["-t", ktype, "-C", &clean_comment, "-f", &key_path_str, "-N", ""];
+        if ktype == "rsa" {
+            args.extend_from_slice(&["-b", "4096"]);
+        }
+        let out = Command::new("ssh-keygen")
+            .args(&args)
+            .output()
+            .map_err(|e| format!("Failed to invoke ssh-keygen: {e}"))?;
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let log_out = if !stderr.is_empty() { &stderr } else { &stdout };
+        crate::process_log::record_process("ssh-keygen", &args, None, out.status.code(), log_out);
+        if !out.status.success() {
+            return Err(if stderr.is_empty() { stdout } else { stderr });
+        }
+        let pub_path = dir.join(format!("{clean_name}.pub"));
+        let public_key = std::fs::read_to_string(&pub_path).unwrap_or_default().trim().to_string();
+        Ok(SshKeyInfo {
+            name: clean_name,
+            path: key_path_str,
+            public_key_path: pub_path.to_string_lossy().to_string(),
+            public_key,
+            has_private: true,
+        })
+    })
+    .await
+    .map_err(|e| format!("SSH key generation failed: {e}"))?
+}
+
+fn read_ssh_agent_status_sync() -> SshAgentStatus {
+    let sock = std::env::var("SSH_AUTH_SOCK").unwrap_or_default();
+    if sock.trim().is_empty() {
+        return SshAgentStatus {
+            running: false,
+            loaded_keys: Vec::new(),
+        };
+    }
+    match Command::new("ssh-add").arg("-l").output() {
+        Ok(out) => {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            if out.status.success() {
+                let loaded_keys = stdout
+                    .lines()
+                    .map(|l| l.trim().to_string())
+                    .filter(|l| !l.is_empty())
+                    .collect();
+                SshAgentStatus {
+                    running: true,
+                    loaded_keys,
+                }
+            } else if stderr.contains("no identities") || stdout.contains("no identities") {
+                SshAgentStatus {
+                    running: true,
+                    loaded_keys: Vec::new(),
+                }
+            } else {
+                SshAgentStatus {
+                    running: false,
+                    loaded_keys: Vec::new(),
+                }
+            }
+        }
+        Err(_) => SshAgentStatus {
+            running: false,
+            loaded_keys: Vec::new(),
+        },
+    }
+}
+
+#[tauri::command]
+pub async fn get_ssh_agent_status() -> SshAgentStatus {
+    tokio::task::spawn_blocking(read_ssh_agent_status_sync)
+        .await
+        .unwrap_or(SshAgentStatus {
+            running: false,
+            loaded_keys: Vec::new(),
+        })
+}
+
+#[tauri::command]
+pub async fn add_ssh_key_to_agent(key_path: String) -> Result<SshAgentStatus, String> {
+    tokio::task::spawn_blocking(move || -> Result<SshAgentStatus, String> {
+        let p = key_path.trim();
+        if p.is_empty() || !std::path::Path::new(p).exists() {
+            return Err("Selected private SSH key file does not exist.".to_string());
+        }
+        let out = Command::new("ssh-add")
+            .arg(p)
+            .output()
+            .map_err(|e| format!("Failed to invoke ssh-add: {e}"))?;
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let log_out = if !stderr.is_empty() { &stderr } else { &stdout };
+        crate::process_log::record_process("ssh-add", &[p], None, out.status.code(), log_out);
+        if !out.status.success() {
+            return Err(if stderr.is_empty() { stdout } else { stderr });
+        }
+        Ok(read_ssh_agent_status_sync())
+    })
+    .await
+    .map_err(|e| format!("Failed to add SSH key: {e}"))?
+}
+
+#[tauri::command]
+pub async fn apply_network_settings(
+    proxy_mode: String,
+    proxy_host: String,
+    proxy_port: String,
+    proxy_username: String,
+    proxy_password: Option<String>,
+    ssl_verify: bool,
+) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let cfg = crate::process_log::RuntimeNetworkConfig {
+            proxy_mode: proxy_mode.clone(),
+            proxy_host: proxy_host.clone(),
+            proxy_port: proxy_port.clone(),
+            proxy_username: proxy_username.clone(),
+            ssl_verify,
+        };
+        crate::process_log::set_network_config(cfg.clone());
+
+        if cfg.proxy_mode != "none" && cfg.proxy_mode != "system" {
+            if let Some(mut url) = crate::process_log::build_proxy_url(&cfg) {
+                if let Some(pass) = proxy_password.filter(|s| !s.is_empty()) {
+                    if !cfg.proxy_username.trim().is_empty() {
+                        if let Some((scheme, rest)) = url.split_once("://") {
+                            let target = rest.split_once('@').map(|(_, r)| r).unwrap_or(rest);
+                            url = format!("{scheme}://{}:{pass}@{target}", cfg.proxy_username.trim());
+                        }
+                    }
+                }
+                let _ = Command::new("git")
+                    .args(["config", "--global", "http.proxy", &url])
+                    .output();
+            }
+        } else {
+            let _ = Command::new("git")
+                .args(["config", "--global", "--unset-all", "http.proxy"])
+                .output();
+        }
+        let ssl_val = if ssl_verify { "true" } else { "false" };
+        let _ = Command::new("git")
+            .args(["config", "--global", "http.sslVerify", ssl_val])
+            .output();
+
+        crate::process_log::record_process(
+            "network",
+            &[&format!("mode={}", cfg.proxy_mode), &format!("sslVerify={ssl_val}")],
+            None,
+            Some(0),
+            "Applied network & proxy configuration",
+        );
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("Failed to apply network settings: {e}"))?
 }

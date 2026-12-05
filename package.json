@@ -1,7 +1,7 @@
 {
   "name": "gh-desktop-linux",
   "private": true,
-  "version": "3.7.1",
+  "version": "1.0.0",
   "description": "Linux desktop Git & GitHub client built with Tauri and Vue 3",
   "type": "module",
   "scripts": {

@@ -54,6 +54,7 @@ const menuItems = computed<Array<{ key: string; label: string; items: MenuAction
         { id: 's1', separator: true },
         { id: 'add-local-repository', label: 'Add local repository…', shortcut: 'Ctrl+O' },
         { id: 'clone-repository', label: 'Clone repository…', shortcut: 'Ctrl+Shift+O' },
+        { id: 'open-bookmarks', label: 'Bookmark folders…' },
         { id: 's2', separator: true },
         { id: 'options', label: 'Options…', shortcut: 'Ctrl+,' },
         { id: 's3', separator: true },
@@ -112,6 +113,16 @@ const menuItems = computed<Array<{ key: string; label: string; items: MenuAction
         { id: 'open-file-manager', label: 'Show in your File Manager', shortcut: 'Ctrl+Shift+F', disabled: !props.hasRepo },
         { id: 'open-external-editor', label: `Open in ${props.editorName}`, shortcut: 'Ctrl+Shift+A', disabled: !props.hasRepo },
         { id: 's2', separator: true },
+        { id: 'git-lfs', label: 'Git LFS…', disabled: !props.hasRepo },
+        { id: 'submodules', label: 'Submodules…', disabled: !props.hasRepo },
+        { id: 'subtree', label: 'Subtree…', disabled: !props.hasRepo },
+        { id: 'patch', label: 'Create / Apply Patch…', disabled: !props.hasRepo },
+        { id: 'archive', label: 'Archive repository…', disabled: !props.hasRepo },
+        { id: 's3', separator: true },
+        { id: 'remotes', label: 'Manage Remotes…', disabled: !props.hasRepo },
+        { id: 'custom-actions', label: 'Custom Actions…', disabled: !props.hasRepo },
+        { id: 'mercurial', label: 'Mercurial (Shelve / Graft)…', disabled: !props.hasRepo },
+        { id: 's4', separator: true },
         { id: 'repo-settings', label: 'Repository settings…', disabled: !props.hasRepo },
       ],
     },
@@ -123,16 +134,36 @@ const menuItems = computed<Array<{ key: string; label: string; items: MenuAction
         { id: 'rename-branch', label: 'Rename…', shortcut: 'Ctrl+Shift+R', disabled: !props.hasRepo },
         { id: 'delete-branch', label: 'Delete…', shortcut: 'Ctrl+Shift+D', disabled: !props.hasRepo },
         { id: 's1', separator: true },
+        { id: 'git-flow', label: 'Git Flow…', disabled: !props.hasRepo },
+        { id: 'interactive-rebase', label: 'Interactive Rebase…', disabled: !props.hasRepo },
+        { id: 'reset-commit', label: 'Reset branch to commit…', disabled: !props.hasRepo },
+        { id: 's2', separator: true },
         { id: 'discard-all', label: 'Discard all changes…', shortcut: 'Ctrl+Shift+Backspace', disabled: !props.hasRepo || !props.hasChanges },
         { id: 'stash-all', label: 'Stash all changes', shortcut: 'Ctrl+Shift+S', disabled: !props.hasRepo || !props.hasChanges },
-        { id: 's2', separator: true },
+        { id: 's3', separator: true },
         { id: 'update-from-default', label: `Update from ${props.defaultBranch || 'main'}`, shortcut: 'Ctrl+Shift+U', disabled: !props.hasRepo },
         { id: 'compare-branch', label: 'Compare to branch', shortcut: 'Ctrl+Shift+B', disabled: !props.hasRepo },
         { id: 'merge-branch', label: 'Merge into current branch…', shortcut: 'Ctrl+Shift+M', disabled: !props.hasRepo },
         { id: 'squash-merge-branch', label: 'Squash and merge into current branch…', shortcut: 'Ctrl+Shift+H', disabled: !props.hasRepo },
         { id: 'rebase-branch', label: 'Rebase current branch…', shortcut: 'Ctrl+Shift+E', disabled: !props.hasRepo },
-        { id: 's3', separator: true },
+        { id: 's4', separator: true },
         { id: 'create-pr', label: 'Create pull request', shortcut: 'Ctrl+R', disabled: !props.hasRepo || !props.isGithubRepo },
+      ],
+    },
+    {
+      key: 'tools',
+      label: 'Tools',
+      items: [
+        { id: 'ssh-keys', label: 'SSH Keys & Agent…' },
+        { id: 'process-manager', label: 'Process Manager…' },
+        { id: 'custom-actions', label: 'Custom Actions…', disabled: !props.hasRepo },
+        { id: 's1', separator: true },
+        { id: 'remotes', label: 'Multi-Remote Manager…', disabled: !props.hasRepo },
+        { id: 'open-bookmarks', label: 'Bookmark Folders…' },
+        { id: 'mercurial', label: 'Mercurial (Hg Shelve / Graft)…', disabled: !props.hasRepo },
+        { id: 's2', separator: true },
+        { id: 'network-settings', label: 'Network & Proxy Settings…' },
+        { id: 'open-accounts', label: 'Hosting Accounts (Bitbucket / GitLab / Azure)…' },
       ],
     },
     {
@@ -187,8 +218,8 @@ const menuItems = computed<Array<{ key: string; label: string; items: MenuAction
   height: var(--app-menu-height);
   background-color: var(--toolbar-background-color);
   border-bottom: 1px solid var(--toolbar-border-color);
-  padding: 0 6px;
-  gap: 2px;
+  padding: 0 var(--section-gap, 12px);
+  gap: var(--section-gap-sm, 6px);
   flex-shrink: 0;
   position: relative;
   z-index: 40;
@@ -223,14 +254,17 @@ const menuItems = computed<Array<{ key: string; label: string; items: MenuAction
   border: 1px solid var(--box-border-color);
   border-radius: 6px;
   box-shadow: var(--base-box-shadow);
-  padding: 4px 0;
+  padding: var(--section-gap-sm, 6px) 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   z-index: 50;
 }
 
 .menu-separator {
   height: 1px;
   background-color: var(--box-border-color);
-  margin: 4px 0;
+  margin: var(--section-gap-sm, 6px) 0;
 }
 
 .menu-item {
@@ -238,10 +272,10 @@ const menuItems = computed<Array<{ key: string; label: string; items: MenuAction
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: var(--section-gap, 12px);
   background: transparent;
   border: none;
-  padding: 6px 14px;
+  padding: var(--section-gap-sm, 6px) var(--section-gap, 12px);
   text-align: left;
   cursor: pointer;
   color: inherit;

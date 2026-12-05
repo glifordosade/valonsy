@@ -14,6 +14,7 @@ import HistorySidebar from './components/HistorySidebar.vue'
 import DiffViewer from './components/DiffViewer.vue'
 import PreferencesModal from './components/PreferencesModal.vue'
 import ModalsContainer from './components/ModalsContainer.vue'
+import SourcetreeToolsModal from './components/SourcetreeToolsModal.vue'
 import type { ActiveModal, ChangedFile, RepositoryEntry } from './types/desktop'
 
 const app = useAppState()
@@ -29,6 +30,13 @@ const sidebarWidth = shallowRef(250)
 const changesRef = useTemplateRef<InstanceType<typeof ChangesSidebar>>('changesRef')
 
 const activeAccount = computed(() => app.findAccountForRepo(app.selectedRepository.value))
+
+const activeFileConflicted = computed(() => {
+  const path = repoState.activeChangedFile.value
+  if (!path) return false
+  const f = repoState.status.value?.changes.find(c => c.path === path)
+  return f?.status === 'conflicted'
+})
 
 watch(
   () => app.preferences.value.sidebarWidth,
@@ -110,6 +118,17 @@ async function handleSyncAction(
   repoState.syncingAction.value =
     action === 'fetch' ? 'Fetching origin' : action === 'pull' ? 'Pulling origin' : 'Pushing origin'
   try {
+    if (repo.vcs === 'hg') {
+      if (action === 'fetch' || action === 'pull') {
+        await invoke('hg_pull', { path: repo.path })
+        app.showToast('Pulled Mercurial changes')
+      } else {
+        await invoke('hg_push', { path: repo.path })
+        app.showToast('Pushed Mercurial changes')
+      }
+      await refreshCurrent()
+      return
+    }
     if (action === 'fetch') {
       await invoke('fetch_origin', { path: repo.path, token, username, password })
       await app.updateRepositoryMeta(repo.id, { lastFetchedAt: Math.floor(Date.now() / 1000) })
@@ -165,9 +184,26 @@ async function handleCommit(payload: {
   const repo = app.selectedRepository.value
   if (!repo) return
   try {
+    if (repo.vcs === 'hg') {
+      const msg = payload.description.trim()
+        ? `${payload.summary.trim()}\n\n${payload.description.trim()}`
+        : payload.summary.trim()
+      await invoke('hg_commit', {
+        path: repo.path,
+        message: msg,
+        files: repoState.checkedFilePaths.value,
+      })
+      app.showToast(`Committed Hg changes to ${repoState.status.value?.branch ?? 'default'}`)
+      await refreshCurrent()
+      return
+    }
+    const selectedFiles =
+      app.preferences.value.changesViewMode === 'split'
+        ? []
+        : repoState.checkedFilePaths.value
     await invoke('commit_changes', {
       path: repo.path,
-      selectedFiles: repoState.checkedFilePaths.value,
+      selectedFiles,
       summary: payload.summary,
       description: payload.description,
       coAuthors: payload.coAuthors,
@@ -480,6 +516,59 @@ function handleMenuAction(id: string) {
     case 'repo-settings':
       modal.value = { type: 'repo-settings' }
       break
+    case 'git-lfs':
+      modal.value = { type: 'git-lfs' }
+      break
+    case 'submodules':
+      modal.value = { type: 'submodules' }
+      break
+    case 'subtree':
+      modal.value = { type: 'subtree' }
+      break
+    case 'patch':
+      modal.value = { type: 'patch' }
+      break
+    case 'archive':
+      modal.value = { type: 'archive', refName: repoState.status.value?.branch || 'HEAD' }
+      break
+    case 'open-bookmarks':
+      modal.value = { type: 'bookmarks' }
+      break
+    case 'remotes':
+      modal.value = { type: 'remotes' }
+      break
+    case 'ssh-keys':
+      modal.value = { type: 'ssh-keys' }
+      break
+    case 'process-manager':
+      modal.value = { type: 'process-manager' }
+      break
+    case 'custom-actions':
+      modal.value = { type: 'custom-actions' }
+      break
+    case 'mercurial':
+      modal.value = { type: 'mercurial' }
+      break
+    case 'network-settings':
+      modal.value = { type: 'preferences', tab: 'network' }
+      break
+    case 'open-accounts':
+      modal.value = { type: 'preferences', tab: 'accounts' }
+      break
+    case 'git-flow':
+      modal.value = { type: 'git-flow' }
+      break
+    case 'interactive-rebase':
+      modal.value = { type: 'interactive-rebase' }
+      break
+    case 'reset-commit': {
+      const targetSha = repoState.selectedCommitSha.value || repoState.commits.value[0]?.sha
+      if (targetSha) {
+        const sum = repoState.commits.value.find(c => c.sha === targetSha)?.summary
+        modal.value = { type: 'reset-commit', sha: targetSha, summary: sum }
+      }
+      break
+    }
     case 'new-branch':
       modal.value = { type: 'create-branch' }
       break
@@ -603,6 +692,119 @@ function copySha(sha: string) {
   app.showToast(`Copied ${sha.slice(0, 7)}`)
 }
 
+async function handleStageFiles(paths: string[]) {
+  const repo = app.selectedRepository.value
+  if (!repo || paths.length === 0) return
+  try {
+    await invoke('stage_files', { path: repo.path, files: paths })
+    await refreshCurrent()
+  } catch (e) {
+    app.showToast(String(e))
+  }
+}
+
+async function handleUnstageFiles(paths: string[]) {
+  const repo = app.selectedRepository.value
+  if (!repo || paths.length === 0) return
+  try {
+    await invoke('unstage_files', { path: repo.path, files: paths })
+    await refreshCurrent()
+  } catch (e) {
+    app.showToast(String(e))
+  }
+}
+
+function buildHunkPayload(hunkIndex: number) {
+  const diff = repoState.currentDiff.value
+  if (!diff || !diff.hunks[hunkIndex]) return null
+  const h = diff.hunks[hunkIndex]
+  return {
+    filePath: diff.path,
+    hunkHeader: h.header,
+    hunkLines: h.lines.map(l => (l.kind === 'add' ? '+' : l.kind === 'delete' ? '-' : ' ') + l.content),
+  }
+}
+
+async function handleStageHunk(hunkIndex: number) {
+  const repo = app.selectedRepository.value
+  const p = buildHunkPayload(hunkIndex)
+  if (!repo || !p) return
+  try {
+    await invoke('stage_hunk', { path: repo.path, ...p })
+    await refreshCurrent()
+  } catch (e) {
+    app.showToast(String(e))
+  }
+}
+
+async function handleUnstageHunk(hunkIndex: number) {
+  const repo = app.selectedRepository.value
+  const p = buildHunkPayload(hunkIndex)
+  if (!repo || !p) return
+  try {
+    await invoke('unstage_hunk', { path: repo.path, ...p })
+    await refreshCurrent()
+  } catch (e) {
+    app.showToast(String(e))
+  }
+}
+
+async function handleDiscardHunk(hunkIndex: number) {
+  const repo = app.selectedRepository.value
+  const p = buildHunkPayload(hunkIndex)
+  if (!repo || !p) return
+  try {
+    await invoke('discard_hunk', { path: repo.path, ...p })
+    await refreshCurrent()
+  } catch (e) {
+    app.showToast(String(e))
+  }
+}
+
+async function handleResolveConflict(filePath: string, strategy: 'ours' | 'theirs' | 'resolved') {
+  const repo = app.selectedRepository.value
+  if (!repo) return
+  try {
+    await invoke('resolve_conflict', {
+      path: repo.path,
+      filePath,
+      strategy: strategy === 'resolved' ? 'mark-resolved' : strategy,
+    })
+    app.showToast(`Resolved conflict (${strategy})`)
+    await refreshCurrent()
+  } catch (e) {
+    app.showToast(String(e))
+  }
+}
+
+async function handleExternalDiff(filePath: string) {
+  const repo = app.selectedRepository.value
+  if (!repo) return
+  try {
+    await invoke('launch_external_diff', {
+      path: repo.path,
+      filePath,
+      toolCmd: app.preferences.value.externalDiffTool?.trim() || null,
+    })
+  } catch (e) {
+    app.showToast(String(e))
+  }
+}
+
+async function handleExternalMerge(filePath: string) {
+  const repo = app.selectedRepository.value
+  if (!repo) return
+  try {
+    await invoke('launch_external_merge', {
+      path: repo.path,
+      filePath,
+      toolCmd: app.preferences.value.externalMergeTool?.trim() || null,
+    })
+  } catch (e) {
+    app.showToast(String(e))
+  }
+}
+
 function startScreenshotLoopIfEnabled() {
   if (!(window as unknown as { __GH_DESKTOP_SCREENSHOT_MODE__?: boolean }).__GH_DESKTOP_SCREENSHOT_MODE__) {
     return
@@ -716,12 +918,16 @@ onUnmounted(() => {
         v-model:open-foldout="openFoldout"
         :repositories="app.repositories.value"
         :selected-repository="app.selectedRepository.value"
+        :open-repository-ids="app.openRepositoryIds.value"
+        :bookmark-folders="app.bookmarkFolders.value"
         :status="repoState.status.value"
         :branches="repoState.branches.value"
         :pull-requests="repoState.pullRequests.value"
         :syncing-action="repoState.syncingAction.value"
         :sidebar-width="sidebarWidth"
         @select-repo="app.selectRepository"
+        @close-tab="app.closeRepositoryTab"
+        @open-bookmarks="modal = { type: 'bookmarks' }"
         @open-clone="modal = { type: 'clone' }"
         @open-create-repo="modal = { type: 'create-repo' }"
         @open-add-local="modal = { type: 'add-local' }"
@@ -788,7 +994,15 @@ onUnmounted(() => {
             :show-stashed-changes="repoState.showStashedChanges.value"
             :undoable-commit="repoState.undoableCommit.value"
             :operation-in-progress="repoState.status.value?.operationInProgress ?? null"
-            @select-file="f => app.selectedRepository.value && repoState.selectChangedFile(app.selectedRepository.value.path, f, app.preferences.value.hideWhitespaceInDiff)"
+            :view-mode="app.preferences.value.changesViewMode"
+            :tree-mode="app.preferences.value.changesTreeMode"
+            :active-diff-staged="repoState.activeDiffStaged.value"
+            @update:view-mode="m => app.updatePreferences({ changesViewMode: m })"
+            @update:tree-mode="t => app.updatePreferences({ changesTreeMode: t })"
+            @select-file="(f, preferStaged) => app.selectedRepository.value && repoState.selectChangedFile(app.selectedRepository.value.path, f, app.preferences.value.hideWhitespaceInDiff, preferStaged)"
+            @stage-files="handleStageFiles"
+            @unstage-files="handleUnstageFiles"
+            @resolve-conflict="handleResolveConflict"
             @toggle-file-checked="repoState.setFileChecked"
             @toggle-all-checked="repoState.toggleAllFilesChecked"
             @commit="handleCommit"
@@ -805,6 +1019,7 @@ onUnmounted(() => {
 
           <HistorySidebar
             v-else
+            :repository-path="app.selectedRepository.value.path"
             :commits="repoState.commits.value"
             :branches="repoState.branches.value"
             :selected-commit-sha="repoState.selectedCommitSha.value"
@@ -814,6 +1029,10 @@ onUnmounted(() => {
             @update:compare-branch="b => { repoState.compareBranch.value = b; refreshCurrent() }"
             @revert-commit="sha => app.selectedRepository.value && invoke('revert_commit', { path: app.selectedRepository.value.path, sha }).then(() => { app.showToast('Reverted commit'); refreshCurrent() })"
             @cherry-pick-commit="sha => app.selectedRepository.value && invoke('cherry_pick_commit', { path: app.selectedRepository.value.path, sha }).then(() => { app.showToast('Cherry-picked commit'); refreshCurrent() })"
+            @reset-commit="(sha, summary) => (modal = { type: 'reset-commit', sha, summary })"
+            @interactive-rebase="sha => (modal = { type: 'interactive-rebase', ontoSha: sha })"
+            @create-patch-from-commit="sha => (modal = { type: 'patch', sha })"
+            @archive-commit="sha => (modal = { type: 'archive', refName: sha })"
             @create-branch-from-commit="sha => (modal = { type: 'create-branch', fromSha: sha })"
             @create-tag-from-commit="sha => (modal = { type: 'create-tag', sha })"
             @checkout-commit="requestCheckoutCommit"
@@ -839,7 +1058,15 @@ onUnmounted(() => {
           :tab-size="app.preferences.value.tabSize"
           :prefer-absolute-dates="app.preferences.value.preferAbsoluteDates"
           :editor-name="app.preferences.value.externalEditor"
+          :active-file-conflicted="activeFileConflicted"
+          :active-diff-staged="repoState.activeDiffStaged.value"
           @toggle-side-by-side="app.updatePreferences({ showSideBySideDiff: !app.preferences.value.showSideBySideDiff })"
+          @stage-hunk="handleStageHunk"
+          @unstage-hunk="handleUnstageHunk"
+          @discard-hunk="handleDiscardHunk"
+          @resolve-conflict="handleResolveConflict"
+          @launch-external-diff="handleExternalDiff"
+          @launch-external-merge="handleExternalMerge"
           @toggle-hide-whitespace="async () => { await app.updatePreferences({ hideWhitespaceInDiff: !app.preferences.value.hideWhitespaceInDiff }); refreshCurrent() }"
           @select-commit-file="fp => app.selectedRepository.value && repoState.selectedCommitSha.value && repoState.loadCommitFileDiff(app.selectedRepository.value.path, repoState.selectedCommitSha.value, fp, app.preferences.value.hideWhitespaceInDiff)"
           @select-stash-file="fp => app.selectedRepository.value && repoState.activeStash.value && repoState.loadStashDiff(app.selectedRepository.value.path, repoState.activeStash.value.name, fp)"
@@ -852,6 +1079,10 @@ onUnmounted(() => {
           @create-pull-request="openCreatePrOnGithub"
           @copy-sha="copySha"
           @revert-commit="sha => app.selectedRepository.value && invoke('revert_commit', { path: app.selectedRepository.value.path, sha }).then(() => { app.showToast('Reverted commit'); refreshCurrent() })"
+          @reset-commit="(sha, summary) => (modal = { type: 'reset-commit', sha, summary })"
+          @create-patch-from-commit="sha => (modal = { type: 'patch', sha })"
+          @open-file-log="fp => (modal = { type: 'file-log', filePath: fp })"
+          @open-blame="(fp, rev) => (modal = { type: 'blame', filePath: fp, rev })"
         />
       </div>
     </template>
@@ -860,7 +1091,7 @@ onUnmounted(() => {
       v-if="modal.type === 'preferences'"
       :initial-tab="modal.tab"
       :accounts="app.accounts.value"
-      :preferences="app.preferences.value"
+      :preferences="{ ...app.preferences.value, customActions: [...app.preferences.value.customActions] }"
       :global-git-config="app.globalGitConfig.value"
       :available-editors="app.availableEditors.value"
       :available-shells="app.availableShells.value"
@@ -869,6 +1100,7 @@ onUnmounted(() => {
       @save-git-config="(n, e, db) => app.saveGlobalGitConfig(n, e, db)"
       @dot-com-sign-in="modal = { type: 'sign-in', mode: 'dotcom' }"
       @enterprise-sign-in="modal = { type: 'sign-in', mode: 'enterprise' }"
+      @host-sign-in="provider => (modal = { type: 'sign-in', mode: provider })"
       @logout-account="app.removeAccount"
     />
 
@@ -887,6 +1119,28 @@ onUnmounted(() => {
       @discard-confirmed="pendingDiscard && executeDiscard(pendingDiscard.files, pendingDiscard.all)"
       @open-generic-auth="(remoteUrl, retryAction) => (modal = { type: 'generic-auth', remoteUrl, retryAction })"
       @toast="app.showToast"
+    />
+
+    <SourcetreeToolsModal
+      :modal="modal"
+      :selected-repository="app.selectedRepository.value"
+      :repositories="app.repositories.value"
+      :bookmark-folders="app.bookmarkFolders.value"
+      :custom-actions="app.preferences.value.customActions"
+      :active-file-path="repoState.activeChangedFile.value"
+      :selected-sha="repoState.selectedCommitSha.value"
+      :branches="repoState.branches.value"
+      :commits="repoState.commits.value"
+      :current-branch="repoState.status.value?.branch ?? 'main'"
+      :prefer-absolute-dates="app.preferences.value.preferAbsoluteDates"
+      @close="modal = { type: 'none' }"
+      @refresh-status="refreshCurrent"
+      @toast="app.showToast"
+      @switch-modal="m => (modal = m)"
+      @create-folder="app.createBookmarkFolder"
+      @delete-folder="app.deleteBookmarkFolder"
+      @assign-folder="(repoId, folder) => app.updateRepositoryMeta(repoId, { bookmarkFolder: folder })"
+      @open-preferences-tab="tab => (modal = { type: 'preferences', tab })"
     />
 
     <div v-if="app.toastMessage.value" class="toast-banner">
