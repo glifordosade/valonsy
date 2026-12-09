@@ -1,10 +1,9 @@
 <p align="center">
-  <img src="./icons/ios/AppIcon-512@2x.png" alt="Valonsy Logo" width="128" height="128" />
+  <img src="./icons/Square284x284Logo.png" alt="Valonsy Logo" width="128" height="128" />
 </p>
 
 <h1 align="center">Valonsy (v1.0.0)</h1>
 
-> **Notice:** Valonsy is a fast, lightweight cross-platform Git & Mercurial desktop client for **Linux** and **Windows**, built with **Tauri v2**, **Vue 3**, **TypeScript**, and **Rust** — without Electron. It is an independent open-source project and is not affiliated with or endorsed by GitHub, Inc. or Atlassian.
 
 ---
 
