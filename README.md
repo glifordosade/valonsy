@@ -5,8 +5,6 @@
 <h1 align="center">Valonsy (v1.0.0)</h1>
 
 
----
-
 ## Overview
 
 Valonsy provides a fast, keyboard-friendly desktop interface over system `git` (and optional `hg` / `git-lfs` / `ssh-add` CLIs) together with native REST integrations for **GitHub.com**, **GitHub Enterprise**, **Bitbucket Cloud**, **GitLab** (Cloud & Self-Hosted), and **Azure DevOps**. All preferences, credentials, bookmark folders, and open tabs are stored locally per user without bundling secrets into compiled artifacts.
