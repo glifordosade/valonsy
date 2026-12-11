@@ -1180,6 +1180,7 @@ onUnmounted(() => {
         @checkout-branch="handleCheckoutBranch"
         @refresh-branches="() => app.selectedRepository.value && repoState.refreshBranches(app.selectedRepository.value.path)"
         @open-create-branch="modal = { type: 'create-branch' }"
+        @open-delete-branch="branchName => (modal = { type: 'delete-branch', branchName })"
         @open-merge="modal = { type: 'branch-operation', mode: 'merge' }"
         @open-squash-merge="modal = { type: 'branch-operation', mode: 'squash' }"
         @open-rebase="modal = { type: 'branch-operation', mode: 'rebase' }"
