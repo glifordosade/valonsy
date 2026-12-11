@@ -35,6 +35,7 @@ const emit = defineEmits<{
   checkoutBranch: [branchName: string]
   refreshBranches: []
   openCreateBranch: []
+  openDeleteBranch: [branchName: string]
   openMerge: []
   openSquashMerge: []
   openRebase: []
@@ -393,17 +394,30 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
           <div v-if="filteredLocalBranches.length > 0" class="foldout-section-title">
             Local Branches ({{ filteredLocalBranches.length }})
           </div>
-          <button
+          <div
             v-for="b in filteredLocalBranches"
             :key="`local-${b.name}`"
-            type="button"
-            class="foldout-item-main branch-item"
+            class="foldout-item-row"
             :class="{ active: b.isCurrent }"
-            @click="emit('checkoutBranch', b.name); emit('update:openFoldout', null)"
           >
-            <OcticonIcon :name="b.isCurrent ? 'check' : 'git-branch'" :size="14" />
-            <span class="foldout-item-name">{{ b.name }}</span>
-          </button>
+            <button
+              type="button"
+              class="foldout-item-main"
+              @click="emit('checkoutBranch', b.name); emit('update:openFoldout', null)"
+            >
+              <OcticonIcon :name="b.isCurrent ? 'check' : 'git-branch'" :size="14" />
+              <span class="foldout-item-name">{{ b.name }}</span>
+            </button>
+            <button
+              v-if="!b.isCurrent"
+              type="button"
+              class="foldout-remove-btn"
+              :title="`Delete branch ${b.name}`"
+              @click.stop="emit('openDeleteBranch', b.name); emit('update:openFoldout', null)"
+            >
+              <OcticonIcon name="trash" :size="12" />
+            </button>
+          </div>
 
           <div v-if="filteredRemoteBranches.length > 0" class="foldout-section-title">
             Remote Branches ({{ filteredRemoteBranches.length }})
@@ -428,6 +442,14 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
             </button>
             <button type="button" class="gh-btn" @click="emit('openRebase'); emit('update:openFoldout', null)">
               Rebase…
+            </button>
+            <button
+              v-if="filteredLocalBranches.some(b => !b.isCurrent)"
+              type="button"
+              class="gh-btn"
+              @click="emit('openDeleteBranch', filteredLocalBranches.find(b => !b.isCurrent)!.name); emit('update:openFoldout', null)"
+            >
+              Delete branch…
             </button>
           </div>
         </div>

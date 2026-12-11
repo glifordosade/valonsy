@@ -66,8 +66,13 @@ const needsGitInit = shallowRef(false)
 
 // Branch ops state
 const branchNameInput = shallowRef('')
+const deleteTargetBranch = shallowRef('')
 const selectedOpBranch = shallowRef('')
 const tagNameInput = shallowRef('')
+
+const deletableLocalBranches = computed(() =>
+  props.branches.filter(b => !b.isRemote && !b.isCurrent)
+)
 
 // Publish repo state
 const publishTab = shallowRef<'new' | 'existing'>('new')
@@ -163,6 +168,10 @@ watch(
       branchNameInput.value = ''
     } else if (m.type === 'rename-branch') {
       branchNameInput.value = m.branchName
+    } else if (m.type === 'delete-branch') {
+      const deletable = deletableLocalBranches.value
+      const preferred = deletable.find(b => b.name === m.branchName) ?? deletable[0]
+      deleteTargetBranch.value = preferred?.name ?? ''
     } else if (m.type === 'branch-operation') {
       const other = props.branches.find(b => !b.isCurrent)
       selectedOpBranch.value = other?.name ?? ''
@@ -894,11 +903,31 @@ async function submitRepoSettings() {
       </div>
       <div class="modal-body">
         <div v-if="error" class="modal-error">{{ error }}</div>
-        <p>Delete branch <strong>{{ modal.branchName }}</strong>? This action cannot be undone.</p>
+        <p v-if="deletableLocalBranches.length === 0" class="modal-desc">
+          Cannot delete the current active branch (<strong>{{ currentBranch }}</strong>). Switch to or create another branch first.
+        </p>
+        <template v-else>
+          <label class="form-field">
+            <span>Select local branch to delete</span>
+            <select v-model="deleteTargetBranch" class="gh-select">
+              <option v-for="b in deletableLocalBranches" :key="b.name" :value="b.name">
+                {{ b.name }}
+              </option>
+            </select>
+          </label>
+          <p class="modal-desc">
+            Delete branch <strong>{{ deleteTargetBranch }}</strong>? This action cannot be undone.
+          </p>
+        </template>
       </div>
       <div class="modal-footer">
         <button type="button" class="gh-btn" @click="emit('close')">Cancel</button>
-        <button type="button" class="gh-btn gh-btn-danger" :disabled="busy" @click="submitDeleteBranch(modal.branchName)">
+        <button
+          type="button"
+          class="gh-btn gh-btn-danger"
+          :disabled="busy || !deleteTargetBranch"
+          @click="submitDeleteBranch(deleteTargetBranch)"
+        >
           Delete
         </button>
       </div>

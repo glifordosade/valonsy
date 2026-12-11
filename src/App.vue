@@ -743,11 +743,15 @@ async function handleMenuAction(id: string) {
         modal.value = { type: 'rename-branch', branchName: repoState.status.value.branch }
       }
       break
-    case 'delete-branch':
-      if (repoState.status.value?.branch) {
-        modal.value = { type: 'delete-branch', branchName: repoState.status.value.branch }
+    case 'delete-branch': {
+      const target =
+        repoState.branches.value.find(b => !b.isRemote && !b.isCurrent)?.name ??
+        repoState.status.value?.branch
+      if (target) {
+        modal.value = { type: 'delete-branch', branchName: target }
       }
       break
+    }
     case 'discard-all':
       if (repoState.status.value?.changes.length) {
         requestDiscard([...repoState.status.value.changes], true)
