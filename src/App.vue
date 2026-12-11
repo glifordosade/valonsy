@@ -751,11 +751,15 @@ async function handleMenuAction(id: string) {
         modal.value = { type: 'rename-branch', branchName: repoState.status.value.branch }
       }
       break
-    case 'delete-branch':
-      if (repoState.status.value?.branch) {
-        modal.value = { type: 'delete-branch', branchName: repoState.status.value.branch }
+    case 'delete-branch': {
+      const target =
+        repoState.branches.value.find(b => !b.isRemote && !b.isCurrent)?.name ??
+        repoState.status.value?.branch
+      if (target) {
+        modal.value = { type: 'delete-branch', branchName: target }
       }
       break
+    }
     case 'discard-all':
       if (repoState.status.value?.changes.length) {
         requestDiscard([...repoState.status.value.changes], true)
@@ -1184,6 +1188,7 @@ onUnmounted(() => {
         @checkout-branch="handleCheckoutBranch"
         @refresh-branches="() => app.selectedRepository.value && repoState.refreshBranches(app.selectedRepository.value.path)"
         @open-create-branch="modal = { type: 'create-branch' }"
+        @open-delete-branch="branchName => (modal = { type: 'delete-branch', branchName })"
         @open-merge="modal = { type: 'branch-operation', mode: 'merge' }"
         @open-squash-merge="modal = { type: 'branch-operation', mode: 'squash' }"
         @open-rebase="modal = { type: 'branch-operation', mode: 'rebase' }"
