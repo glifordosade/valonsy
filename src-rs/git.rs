@@ -1418,73 +1418,74 @@ pub async fn checkout_commit(path: String, sha: String) -> Result<(), String> {
     .await
 }
 
-#[tauri::command]
-pub async fn list_branches(path: String) -> Result<Vec<BranchInfo>, String> {
-    spawn_blocking_git(move || {
-        let format = "%(HEAD)%x1f%(refname:short)%x1f%(refname)%x1f%(upstream:short)%x1f%(objectname:short)%x1f%(committerdate:unix)%x1f%(authorname)";
-        let fmt_arg = format!("--format={format}");
-        let out = run_git_readonly(
-            Some(&path),
-            &["for-each-ref", "--sort=-committerdate", &fmt_arg, "refs/heads", "refs/remotes"],
-        )
-        .unwrap_or_default();
+fn list_branches_sync(path: &str) -> Result<Vec<BranchInfo>, String> {
+    let format = "%(HEAD)%1f%(refname:short)%1f%(refname)%1f%(upstream:short)%1f%(objectname:short)%1f%(committerdate:unix)%1f%(authorname)";
+    let fmt_arg = format!("--format={format}");
+    let out = run_git_readonly(
+        Some(path),
+        &["for-each-ref", "--sort=-committerdate", &fmt_arg, "refs/heads", "refs/remotes"],
+    )
+    .unwrap_or_default();
 
-        let mut branches = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        for line in out.lines() {
-            let line = line.trim_end_matches('\r');
-            if line.is_empty() {
+    let mut branches = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for line in out.lines() {
+        let line = line.trim_end_matches('\r');
+        if line.is_empty() {
+            continue;
+        }
+        let fields: Vec<&str> = line.split('\x1f').collect();
+        if fields.len() >= 6 {
+            let full_ref = fields[2];
+            if full_ref.ends_with("/HEAD") || full_ref == "refs/stash" {
                 continue;
             }
-            let fields: Vec<&str> = line.split('\x1f').collect();
-            if fields.len() >= 6 {
-                let full_ref = fields[2];
-                if full_ref.ends_with("/HEAD") || full_ref == "refs/stash" {
-                    continue;
-                }
-                let is_remote = full_ref.starts_with("refs/remotes/");
-                let name = fields[1].trim().to_string();
-                if name.is_empty() || !seen.insert((is_remote, name.clone())) {
-                    continue;
-                }
-                branches.push(BranchInfo {
-                    name,
-                    is_remote,
-                    is_current: fields[0].trim() == "*",
-                    upstream: if fields[3].trim().is_empty() {
-                        None
-                    } else {
-                        Some(fields[3].trim().to_string())
+            let is_remote = full_ref.starts_with("refs/remotes/");
+            let name = fields[1].trim().to_string();
+            if name.is_empty() || !seen.insert((is_remote, name.clone())) {
+                continue;
+            }
+            branches.push(BranchInfo {
+                name,
+                is_remote,
+                is_current: fields[0].trim() == "*",
+                upstream: if fields[3].trim().is_empty() {
+                    None
+                } else {
+                    Some(fields[3].trim().to_string())
+                },
+                last_commit_sha: fields[4].trim().to_string(),
+                last_commit_timestamp: fields[5].trim().parse().unwrap_or(0),
+                last_commit_author: fields.get(6).map(|s| s.trim()).unwrap_or("").to_string(),
+            });
+        }
+    }
+    // Fallback for unborn HEAD on a newly initialized repository with zero commits yet
+    if !branches.iter().any(|b| !b.is_remote && b.is_current) {
+        if let Ok(sym) = run_git_readonly(Some(path), &["symbolic-ref", "--short", "HEAD"]) {
+            let sym = sym.trim().to_string();
+            if !sym.is_empty() && seen.insert((false, sym.clone())) {
+                branches.insert(
+                    0,
+                    BranchInfo {
+                        name: sym,
+                        is_remote: false,
+                        is_current: true,
+                        upstream: None,
+                        last_commit_sha: String::new(),
+                        last_commit_timestamp: 0,
+                        last_commit_author: String::new(),
                     },
-                    last_commit_sha: fields[4].trim().to_string(),
-                    last_commit_timestamp: fields[5].trim().parse().unwrap_or(0),
-                    last_commit_author: fields.get(6).map(|s| s.trim()).unwrap_or("").to_string(),
-                });
+                );
             }
         }
-        // Fallback for unborn HEAD on a newly initialized repository with zero commits yet
-        if !branches.iter().any(|b| !b.is_remote && b.is_current) {
-            if let Ok(sym) = run_git_readonly(Some(&path), &["symbolic-ref", "--short", "HEAD"]) {
-                let sym = sym.trim().to_string();
-                if !sym.is_empty() && seen.insert((false, sym.clone())) {
-                    branches.insert(
-                        0,
-                        BranchInfo {
-                            name: sym,
-                            is_remote: false,
-                            is_current: true,
-                            upstream: None,
-                            last_commit_sha: String::new(),
-                            last_commit_timestamp: 0,
-                            last_commit_author: String::new(),
-                        },
-                    );
-                }
-            }
-        }
-        Ok(branches)
-    })
-    .await
+    }
+    Ok(branches)
+}
+
+#[tauri::command]
+pub async fn list_branches(path: String) -> Result<Vec<BranchInfo>, String> {
+    spawn_blocking_git(move || list_branches_sync(&path)).await
 }
 
 #[tauri::command]
@@ -1880,5 +1881,36 @@ fn default_license_text(name: &str) -> &'static str {
         "Apache-2.0" => "Apache License\nVersion 2.0, January 2004\nhttp://www.apache.org/licenses/\n",
         "GPL-3.0" => "GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n",
         _ => "",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_branches_includes_all_branches_after_creating_new_branch() {
+        let dir = std::env::temp_dir().join(format!("valonsy-branch-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.to_string_lossy().to_string();
+
+        run_git(Some(&path), &["init", "-b", "main"]).unwrap();
+        run_git(Some(&path), &["config", "user.name", "Test User"]).unwrap();
+        run_git(Some(&path), &["config", "user.email", "test@example.com"]).unwrap();
+        std::fs::write(dir.join("README.md"), "# Test\n").unwrap();
+        run_git(Some(&path), &["add", "."]).unwrap();
+        run_git(Some(&path), &["commit", "-m", "Initial commit"]).unwrap();
+        run_git(Some(&path), &["checkout", "-b", "feature/test"]).unwrap();
+
+        let branches = list_branches_sync(&path).unwrap();
+        assert!(branches.iter().any(|b| !b.is_remote && b.name == "main" && !b.is_current));
+        assert!(branches.iter().any(|b| !b.is_remote && b.name == "feature/test" && b.is_current));
+
+        run_git(Some(&path), &["checkout", "main"]).unwrap();
+        let after = list_branches_sync(&path).unwrap();
+        assert!(after.iter().any(|b| !b.is_remote && b.name == "main" && b.is_current));
+        assert!(after.iter().any(|b| !b.is_remote && b.name == "feature/test" && !b.is_current));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

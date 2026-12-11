@@ -571,6 +571,14 @@ function openCreatePrOnGithub() {
   }
 }
 
+async function handleLogoutAccount(accountId: string) {
+  await app.removeAccount(accountId)
+  if (!app.welcomeCompleted.value) {
+    modal.value = { type: 'none' }
+    openFoldout.value = null
+  }
+}
+
 async function handleMenuAction(id: string) {
   if (id.startsWith('checkout-branch:')) {
     await handleCheckoutBranch(id.slice('checkout-branch:'.length))
@@ -1348,7 +1356,7 @@ onUnmounted(() => {
       @dot-com-sign-in="modal = { type: 'sign-in', mode: 'dotcom' }"
       @enterprise-sign-in="modal = { type: 'sign-in', mode: 'enterprise' }"
       @host-sign-in="provider => (modal = { type: 'sign-in', mode: provider })"
-      @logout-account="app.removeAccount"
+      @logout-account="handleLogoutAccount"
       @toast="app.showToast"
     />
 

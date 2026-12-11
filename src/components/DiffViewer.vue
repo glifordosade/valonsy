@@ -713,7 +713,7 @@ const conflictSegments = computed<ConflictSegment[]>(() => {
                     Unstage Hunk
                   </button>
                   <template v-else>
-                    <button type="button" class="hunk-action-btn" @click="emit('stageHunk', hi)">
+                    <button type="button" class="hunk-action-btn hunk-stage" @click="emit('stageHunk', hi)">
                       Stage Hunk
                     </button>
                     <button type="button" class="hunk-action-btn hunk-danger" @click="emit('discardHunk', hi)">
@@ -784,7 +784,7 @@ const conflictSegments = computed<ConflictSegment[]>(() => {
                         Unstage Hunk
                       </button>
                       <template v-else>
-                        <button type="button" class="hunk-action-btn" @click="emit('stageHunk', hi)">
+                        <button type="button" class="hunk-action-btn hunk-stage" @click="emit('stageHunk', hi)">
                           Stage Hunk
                         </button>
                         <button type="button" class="hunk-action-btn hunk-danger" @click="emit('discardHunk', hi)">
@@ -1051,15 +1051,37 @@ const conflictSegments = computed<ConflictSegment[]>(() => {
   font-weight: 600;
   padding: 2px 8px;
   cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .hunk-action-btn:hover {
   border-color: var(--focus-color);
 }
 
+.hunk-action-btn.hunk-stage {
+  background-color: var(--color-new, #22863a);
+  border-color: var(--color-new, #22863a);
+  color: #ffffff;
+}
+
+.hunk-action-btn.hunk-stage:hover {
+  background-color: var(--color-new, #1c6f30);
+  border-color: var(--color-new, #1c6f30);
+  filter: brightness(0.9);
+  color: #ffffff;
+}
+
+.hunk-action-btn.hunk-danger {
+  background-color: var(--color-deleted, #cb2431);
+  border-color: var(--color-deleted, #cb2431);
+  color: #ffffff;
+}
+
 .hunk-action-btn.hunk-danger:hover {
-  border-color: var(--color-deleted);
-  color: var(--color-deleted);
+  background-color: var(--color-deleted, #b31d28);
+  border-color: var(--color-deleted, #b31d28);
+  filter: brightness(0.9);
+  color: #ffffff;
 }
 
 .conflict-resolve-bar {

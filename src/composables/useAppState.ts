@@ -293,6 +293,14 @@ export function useAppState() {
 
   async function removeAccount(accountId: string) {
     accounts.value = accounts.value.filter(a => a.id !== accountId)
+    if (accountId in accountRepos.value) {
+      const nextAccountRepos = { ...accountRepos.value }
+      delete nextAccountRepos[accountId]
+      accountRepos.value = nextAccountRepos
+    }
+    if (accounts.value.length === 0) {
+      welcomeCompleted.value = false
+    }
     await persist()
   }
 
