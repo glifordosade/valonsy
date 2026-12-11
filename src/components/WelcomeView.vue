@@ -656,11 +656,7 @@ function handleFinishGit() {
   min-height: 680px;
   transform: translate(50%, -50%);
   color: var(--focus-color);
-  opacity: 0.09;
-}
-
-:global(body.theme-dark) .welcome-motif-svg {
-  opacity: 0.11;
+  opacity: var(--welcome-motif-opacity, 0.09);
 }
 
 .welcome-scroll {

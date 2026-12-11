@@ -179,6 +179,7 @@
 :root.theme-dark,
 body.theme-dark {
   color-scheme: dark;
+  --welcome-motif-opacity: 0.11;
 }
 
 * {
