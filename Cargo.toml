@@ -1,6 +1,6 @@
 [package]
 name = "valonsy"
-version = "1.0.0"
+version = "1.0.1"
 description = "Valonsy — Git & Mercurial desktop client (with GitHub, GitLab, Bitbucket & Azure DevOps integration) built with Tauri and Vue 3"
 authors = ["glifordosade"]
 license = "Apache-2.0"

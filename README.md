@@ -2,7 +2,7 @@
   <img src="./icons/Square284x284Logo.png" alt="Valonsy Logo" width="128" height="128" />
 </p>
 
-<h1 align="center">Valonsy (v1.0.0)</h1>
+<h1 align="center">Valonsy (v1.0.1)</h1>
 
 
 ## Overview
@@ -90,45 +90,45 @@ Installers and packages are generated for **Windows** and **Linux** (via `.githu
 
 | Format | Target Systems & Architectures | Generated Bundle |
 |---|---|---|
-| **Windows NSIS (`.exe`)** | Windows (`x86_64`, `x86` / `i686`, `ARM64`) | `Valonsy_1.0.0_<arch>-setup.exe` |
-| **Windows Portable (`.zip`)** | Windows (`x86_64` via `build-windows.mjs`) | `Valonsy_1.0.0_x64-portable.zip` |
-| **Windows MSI (`.msi`)** | Windows (`x86_64`, `x86` / `i686`, `ARM64`) | `Valonsy_1.0.0_<arch>_en-US.msi` |
-| **AppImage** | Universal Linux (`x86_64`, `ARM64`, `ARMv7`) | `Valonsy_1.0.0_<arch>.AppImage` |
-| **Debian (`.deb`)** | Debian, Ubuntu, Linux Mint, Pop!_OS (`amd64`, `arm64`, `armhf`) | `Valonsy_1.0.0_<arch>.deb` |
-| **RPM (`.rpm`)** | Fedora, RHEL, openSUSE, CentOS (`x86_64`, `aarch64`, `armv7hl`) | `Valonsy-1.0.0-1.<arch>.rpm` |
-| **Arch (`pacman`)** | Arch Linux, Manjaro, EndeavourOS | `PKGBUILD` + `Valonsy_1.0.0_<arch>.tar.gz` |
+| **Windows NSIS (`.exe`)** | Windows (`x86_64`, `x86` / `i686`, `ARM64`) | `Valonsy_1.0.1_<arch>-setup.exe` |
+| **Windows Portable (`.zip`)** | Windows (`x86_64` via `build-windows.mjs`) | `Valonsy_1.0.1_x64-portable.zip` |
+| **Windows MSI (`.msi`)** | Windows (`x86_64`, `x86` / `i686`, `ARM64`) | `Valonsy_1.0.1_<arch>_en-US.msi` |
+| **AppImage** | Universal Linux (`x86_64`, `ARM64`, `ARMv7`) | `Valonsy_1.0.1_<arch>.AppImage` |
+| **Debian (`.deb`)** | Debian, Ubuntu, Linux Mint, Pop!_OS (`amd64`, `arm64`, `armhf`) | `Valonsy_1.0.1_<arch>.deb` |
+| **RPM (`.rpm`)** | Fedora, RHEL, openSUSE, CentOS (`x86_64`, `aarch64`, `armv7hl`) | `Valonsy-1.0.1-1.<arch>.rpm` |
+| **Arch (`pacman`)** | Arch Linux, Manjaro, EndeavourOS | `PKGBUILD` + `Valonsy_1.0.1_<arch>.tar.gz` |
 
 ### Windows
 
-- **Installer (`.exe` / `.msi`):** Run `Valonsy_1.0.0_x64-setup.exe` (or `.msi`) to install Valonsy for the current user, with standard uninstallation via Windows **Apps & Features**.
-- **Portable (`.zip`):** Extract `Valonsy_1.0.0_x64-portable.zip` and run `Valonsy-portable.exe` (settings and repositories are stored locally in `./valonsy-data/`).
+- **Installer (`.exe` / `.msi`):** Run `Valonsy_1.0.1_x64-setup.exe` (or `.msi`) to install Valonsy for the current user, with standard uninstallation via Windows **Apps & Features**.
+- **Portable (`.zip`):** Extract `Valonsy_1.0.1_x64-portable.zip` and run `Valonsy-portable.exe` (settings and repositories are stored locally in `./valonsy-data/`).
 
 ### Linux
 
 ### 1. AppImage (Portable, No Installation Required)
 
 ```bash
-chmod +x "Valonsy_1.0.0_amd64.AppImage"
-./"Valonsy_1.0.0_amd64.AppImage"
+chmod +x "Valonsy_1.0.1_amd64.AppImage"
+./"Valonsy_1.0.1_amd64.AppImage"
 ```
 
 ### 2. Debian / Ubuntu (`.deb`)
 
 ```bash
-sudo apt install "./Valonsy_1.0.0_amd64.deb"
+sudo apt install "./Valonsy_1.0.1_amd64.deb"
 ```
 
 Or using `dpkg`:
 
 ```bash
-sudo dpkg -i "Valonsy_1.0.0_amd64.deb"
+sudo dpkg -i "Valonsy_1.0.1_amd64.deb"
 sudo apt-get install -f
 ```
 
 ### 3. Fedora / RHEL (`.rpm`)
 
 ```bash
-sudo dnf install "./Valonsy-1.0.0-1.x86_64.rpm"
+sudo dnf install "./Valonsy-1.0.1-1.x86_64.rpm"
 ```
 
 ### 4. Arch Linux (`pacman` / `PKGBUILD`)
